@@ -1,6 +1,7 @@
 # Secrets
 .env
 *.env.local
+.runtime/
 
 # Python
 __pycache__/

@@ -21,6 +21,8 @@ export type LiveModeMicState =
 
 export interface UseLiveModeResult {
   enabled: boolean;
+  microphoneEnabled: boolean;
+  toggleMicrophone: () => void;
   micState: LiveModeMicState;
   error: string | null;
   lastTranscript: string | null;
@@ -49,6 +51,18 @@ const REPLY_WAIT_TIMEOUT_MS = 90_000;
 const REPLY_TARGET_AGENT = "a_and_r";
 const MIC_DEVICE_STORAGE_KEY = "label-live-mic-device";
 const MIC_GAIN_STORAGE_KEY = "label-live-mic-gain";
+const DISCUSSION_WORD_BUDGET = 420;
+const CONCLUSION_WORD_RESERVE = 90;
+
+function isConclusion(message: Feedback): boolean {
+  return message.intent === "review_round_summary";
+}
+
+function isDiscussion(message: Feedback): boolean {
+  return !["intake", "system"].includes(message.agent) && ![
+    "manager_intake_complete", "new_track_ack", "panel_session_started", "pipeline_error",
+  ].includes(message.intent ?? "");
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,6 +75,9 @@ export function useLiveMode({
   onMessageSent,
 }: Args): UseLiveModeResult {
   const [enabled, setEnabled] = useState(false);
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
+  const microphoneEnabledRef = useRef(false);
+  microphoneEnabledRef.current = microphoneEnabled;
   const [micState, setMicState] = useState<LiveModeMicState>("off");
   const [error, setError] = useState<string | null>(null);
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
@@ -78,7 +95,8 @@ export function useLiveMode({
   const [retryTick, setRetryTick] = useState(0);
 
   const voicedIdsRef = useRef<Set<number>>(new Set());
-  const queueRef = useRef<number[]>([]);
+  const queueRef = useRef<Feedback[]>([]);
+  const spokenWordsRef = useRef(0);
   const sessionKeyRef = useRef<string | null>(null);
   const vadSessionRef = useRef<VadSession | null>(null);
   const phaseInfoRef = useRef<PhaseInfo | null>(phaseInfo);
@@ -99,25 +117,25 @@ export function useLiveMode({
     setMicLevel(0);
   }, []);
 
-  // Seed/grow the auto-voice queue as new agent messages arrive. On first
-  // activation for a track, speak only the latest existing table message so
-  // Live Mode opens like a conversation instead of silently opening the mic.
+  // Begin with the complete chronological discussion and append live replies.
   useEffect(() => {
     if (!enabled || trackId === null) return;
     const key = String(trackId);
     if (sessionKeyRef.current !== key) {
       sessionKeyRef.current = key;
       voicedIdsRef.current = new Set(outboundStream.map((m) => m.id));
-      const latest = outboundStream[outboundStream.length - 1];
-      queueRef.current = latest ? [latest.id] : [];
+      queueRef.current = outboundStream.filter(isDiscussion);
+      spokenWordsRef.current = 0;
       return;
     }
     let queuedReply = false;
     for (const msg of outboundStream) {
       if (!voicedIdsRef.current.has(msg.id)) {
         voicedIdsRef.current.add(msg.id);
-        queueRef.current.push(msg.id);
-        queuedReply = true;
+        if (isDiscussion(msg)) {
+          queueRef.current.push(msg);
+          queuedReply = true;
+        }
       }
     }
     if (queuedReply) {
@@ -155,15 +173,34 @@ export function useLiveMode({
         // 1. Drain the auto-voice queue.
         if (queueRef.current.length > 0) {
           setMicState("agents-speaking");
-          const id = queueRef.current.shift() as number;
+          const message = queueRef.current.shift() as Feedback;
+          const wordCount = message.message.trim().split(/\s+/).length;
+          const budget = isConclusion(message) ? DISCUSSION_WORD_BUDGET : DISCUSSION_WORD_BUDGET - CONCLUSION_WORD_RESERVE;
+          if (spokenWordsRef.current + wordCount > budget && !isConclusion(message)) continue;
           try {
             stopTrackPlayback();
-            await playToCompletion(id);
+            await playToCompletion(message.id);
+            spokenWordsRef.current += wordCount;
           } catch (err) {
             if (cancelled) return;
+            if (err instanceof Error && err.message === "Voice playback cancelled") {
+              setEnabled(false);
+              setMicrophoneEnabled(false);
+              return;
+            }
+            queueRef.current.unshift(message); // explicit retry also retries a blocked autoplay
             fail(err instanceof Error ? err.message : "Voice playback failed");
             return;
           }
+          continue;
+        }
+
+        if (!microphoneEnabledRef.current) {
+          setMicState("waiting-round");
+          if (!phaseInfoRef.current?.isPendingAgents && !phaseInfoRef.current?.isAnalyzing && !awaitingReplyRef.current) {
+            setMicState("off");
+          }
+          await sleep(POLL_MS);
           continue;
         }
 
@@ -238,20 +275,24 @@ export function useLiveMode({
           return;
         }
         if (cancelled) return;
-        if (!transcript.trim()) continue; // nothing usable — keep listening
-        if (/^\s*[\[(]?(static|noise|silence|inaudible)[\])]?\s*[.!]?\s*$/i.test(transcript)) {
-          fail("Only static was captured. Choose a different microphone input and retry.");
-          return;
-        }
+        // Scribe includes non-speech audio events as bracketed annotations,
+        // including music picked up from the room. Never send them as artist feedback.
+        transcript = transcript.replace(/\[[^\]\r\n]*\]|\([^\)\r\n]*\)/g, " ").replace(/\s+/g, " ").trim();
+        if (!/[\p{L}\p{N}]/u.test(transcript)) continue;
+        if (/^(static|noise|silence|inaudible)\s*[.!]?$/i.test(transcript)) continue;
 
         setLastTranscript(transcript);
 
         // 5. Submit into the round table.
         setMicState("submitting");
+        awaitingReplyRef.current = true;
+        awaitingSinceRef.current = Date.now();
+        spokenWordsRef.current = 0;
         try {
           await sendAgentMessage(REPLY_TARGET_AGENT, transcript, trackId, getActivePlaybackTime());
           await onMessageSent?.();
         } catch (err) {
+          clearAwaitingReply();
           fail(err instanceof Error ? err.message : "Failed to send message");
           return;
         }
@@ -259,7 +300,6 @@ export function useLiveMode({
 
         // 6. Wait for agents to respond (poll — next round picks it up).
         setMicState("waiting-reply");
-        awaitingSinceRef.current = Date.now();
         while (!cancelled && queueRef.current.length === 0) {
           const p = phaseInfoRef.current;
           if (p?.isPendingAgents || p?.isAnalyzing) break; // fall through to step 2
@@ -288,12 +328,18 @@ export function useLiveMode({
     setEnabled((e) => {
       const next = !e;
       if (!next) {
+        setMicrophoneEnabled(false);
         setError(null);
         setLastTranscript(null);
       }
       return next;
     });
   }, []);
+
+  const toggleMicrophone = useCallback(() => {
+    setMicrophoneEnabled((current) => !current);
+    stopMic();
+  }, [stopMic]);
 
   const retry = useCallback(() => {
     setError(null);
@@ -322,6 +368,7 @@ export function useLiveMode({
     async (message: string) => {
       if (trackId === null) throw new Error("Select a track before replying");
       awaitingReplyRef.current = true;
+      spokenWordsRef.current = 0;
       stopMic();
       setError(null);
       setMicState("submitting");
@@ -343,6 +390,8 @@ export function useLiveMode({
 
   return {
     enabled,
+    microphoneEnabled,
+    toggleMicrophone,
     micState,
     error,
     lastTranscript,

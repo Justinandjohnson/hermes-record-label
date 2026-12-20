@@ -8,7 +8,7 @@ role: "Early Conviction Scout"
 
 llm:
   provider: openrouter
-  model: anthropic/claude-sonnet-4.6
+  model: qwen/qwen3.8-27b
   temperature: 0.75
   max_tokens: 512   # Craig is brief — cap enforces the character
 

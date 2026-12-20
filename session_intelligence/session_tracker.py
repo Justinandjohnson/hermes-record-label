@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -272,3 +273,69 @@ def scan_project(project_dir: Path, db_path: str) -> list[AbletonSession]:
         conn.close()
 
     return sessions
+
+
+def monitor_project_saves(root: Path, db_path: str, *, import_history: bool = False) -> int:
+    """Poll only project roots and their Backup directories, baseline on first activation."""
+    root = root.resolve()
+    if not root.is_dir():
+        return 0
+    candidates = []
+    children = [p for p in root.iterdir() if p.is_dir() and not p.is_symlink()]
+    # Support a collection subfolder (e.g. an album) containing Ableton
+    # project directories, without descending into a project's media tree.
+    nested = [p for child in children if not (child / "Backup").is_dir()
+              for p in child.iterdir() if p.is_dir() and not p.is_symlink()
+              and ((p / "Backup").is_dir() or p.name.endswith(" Project"))]
+    for project in [root, *children, *nested]:
+        for folder, source in ((project, "project"), (project / "Backup", "backup")):
+            if not folder.is_dir():
+                continue
+            for path in folder.glob("*.als"):
+                if not path.is_file() or path.is_symlink():
+                    continue
+                stat = path.stat()
+                timestamp = _parse_backup_timestamp(path.name) if source == "backup" else None
+                timestamp = timestamp or datetime.fromtimestamp(stat.st_mtime)
+                candidates.append((timestamp, project, path, stat, source))
+    candidates.sort(key=lambda item: item[0])
+    count = 0
+    with closing(_connect(db_path)) as conn, conn:
+        first = conn.execute("SELECT 1 FROM ableton_watch_roots WHERE root=?", (str(root),)).fetchone() is None
+        conn.execute("INSERT OR IGNORE INTO ableton_watch_roots(root) VALUES (?)", (str(root),))
+        for timestamp, project, path, stat, source in candidates:
+            signature = (stat.st_size, stat.st_mtime_ns)
+            previous = conn.execute("SELECT size,mtime_ns FROM ableton_watch_files WHERE root=? AND path=?",
+                                    (str(root), str(path))).fetchone()
+            if previous == signature:
+                continue
+            if not (first and not import_history):
+                # Give Ableton time to finish writing a file before recording its save.
+                if (datetime.now() - datetime.fromtimestamp(stat.st_mtime)).total_seconds() < 5:
+                    continue
+                with path.open("rb") as handle:
+                    if handle.read(2) != b"\x1f\x8b":
+                        continue
+                if source != "backup" or not conn.execute("SELECT 1 FROM project_versions WHERE als_path=?", (str(path),)).fetchone():
+                    if not conn.execute("SELECT 1 FROM ableton_observed_saves WHERE file_path=? AND mtime_ns=?", (str(path), stat.st_mtime_ns)).fetchone():
+                        stamp = timestamp.isoformat(sep=" ")
+                        session = conn.execute("""SELECT id, started_at FROM ableton_sessions WHERE project_path=?
+                            AND started_at<=? AND COALESCE(ended_at,started_at)>=? ORDER BY started_at DESC LIMIT 1""",
+                            (str(project), stamp, (timestamp - SESSION_GAP).isoformat(sep=" "))).fetchone()
+                        if session is None:
+                            session_id = _insert_session(conn, AbletonSession(project.name, str(project), timestamp.date().isoformat(), timestamp))
+                            session_start = timestamp
+                        else:
+                            session_id, started = session
+                            session_start = datetime.fromisoformat(started)
+                        conn.execute("""INSERT INTO ableton_observed_saves(session_id,project_name,file_path,saved_at,mtime_ns,source)
+                            VALUES (?,?,?,?,?,?)""", (session_id, project.name, str(path), stamp, stat.st_mtime_ns, source))
+                        conn.execute("""UPDATE ableton_sessions SET save_count=save_count+1,
+                            ended_at=CASE WHEN ended_at IS NULL OR ended_at<? THEN ? ELSE ended_at END,
+                            duration_minutes=MAX(COALESCE(duration_minutes,0),?) WHERE id=?""",
+                            (stamp, stamp, (timestamp-session_start).total_seconds()/60, session_id))
+                        count += 1
+            conn.execute("""INSERT INTO ableton_watch_files(root,path,size,mtime_ns) VALUES (?,?,?,?)
+                ON CONFLICT(root,path) DO UPDATE SET size=excluded.size,mtime_ns=excluded.mtime_ns""",
+                (str(root), str(path), *signature))
+    return count

@@ -1,23 +1,17 @@
 import { BrowserRouter, Routes, Route, Navigate, NavLink } from "react-router-dom";
 import Hub from "./pages/Hub";
-import Drop from "./pages/Drop";
 import DealBoard from "./pages/DealBoard";
-import ReleaseWall from "./pages/ReleaseWall";
-import WaveVault from "./pages/WaveVault";
 import Onboarding from "./pages/Onboarding";
 import Settings from "./pages/Settings";
-import Sessions from "./pages/Sessions";
-import Insights from "./pages/Insights";
+import Library from "./pages/Library";
+import Dallas from "./pages/Dallas";
 import AuthGate from "./components/AuthGate";
 
 const NAV_ITEMS = [
-  { path: "/", label: "Hub", icon: "H", end: true },
-  { path: "/drop", label: "Drop", icon: "D", end: false },
-  { path: "/deals", label: "Deals", icon: "B", end: false },
-  { path: "/releases", label: "Releases", icon: "R", end: false },
-  { path: "/wave-vault", label: "Wave Vault", icon: "W", end: false },
-  { path: "/insights", label: "Insights", icon: "◈", end: false },
-  { path: "/sessions", label: "Sessions", icon: "⏱", end: false },
+  { path: "/", label: "Roundtable", icon: "R", end: true },
+  { path: "/queue", label: "Queue", icon: "Q", end: false },
+  { path: "/library", label: "Library", icon: "L", end: false },
+  { path: "/my-data-board", label: "My Data Board", icon: "D", end: false },
   { path: "/settings", label: "Settings", icon: "S", end: false },
 ] as const;
 
@@ -46,8 +40,8 @@ function Sidebar() {
             }`
           }
         >
-          <span className="w-4 text-center font-mono text-xs">{item.icon}</span>
-          <span className="hidden sm:inline truncate">{item.label}</span>
+          <span className="w-4 shrink-0 text-center font-mono text-xs">{item.icon}</span>
+          <span className="hidden sm:inline whitespace-normal leading-tight">{item.label}</span>
         </NavLink>
       ))}
     </nav>
@@ -63,14 +57,18 @@ export default function App() {
           <main className="flex min-h-0 flex-1 overflow-hidden">
             <Routes>
               <Route path="/" element={<Hub />} />
-              <Route path="/drop" element={<Drop />} />
-              <Route path="/deals" element={<DealBoard />} />
-              <Route path="/releases" element={<ReleaseWall />} />
-              <Route path="/wave-vault" element={<WaveVault />} />
-              <Route path="/insights" element={<Insights />} />
-              <Route path="/sessions" element={<Sessions />} />
+              <Route path="/queue" element={<DealBoard />} />
+              <Route path="/library" element={<Library />} />
+              <Route path="/my-data-board" element={<Dallas />} />
+              <Route path="/dallas" element={<Navigate to="/my-data-board" replace />} />
               <Route path="/onboarding" element={<Onboarding />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/drop" element={<Navigate to="/" replace />} />
+              <Route path="/deals" element={<Navigate to="/queue" replace />} />
+              <Route path="/releases" element={<Navigate to="/library?view=releases" replace />} />
+              <Route path="/wave-vault" element={<Navigate to="/library?view=vault" replace />} />
+              <Route path="/insights" element={<Navigate to="/library?view=insights" replace />} />
+              <Route path="/sessions" element={<Navigate to="/library?view=sessions" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

@@ -15,7 +15,8 @@ interface Props {
 /**
  * Shows Maren's cover-art variants for a track. Polls every 10s while no
  * generations exist (Maren may be running in the background). Once images
- * land, displays a 2×2 grid with rationale + a Pick button per variant.
+ * land, displays a 2-column grid (4–5 variants) with rationale + a Pick
+ * button per variant.
  */
 export default function ArtworkVariants({ trackId, trackTitle }: Props) {
   const [generations, setGenerations] = useState<ArtworkGeneration[]>([]);
@@ -125,7 +126,7 @@ export default function ArtworkVariants({ trackId, trackTitle }: Props) {
     );
   }
 
-  const latestBatch = generations.slice(0, 4);
+  const latestBatch = generations.slice(0, 5);
 
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl border border-surface-3 bg-surface-1/50 p-3">
@@ -143,7 +144,7 @@ export default function ArtworkVariants({ trackId, trackTitle }: Props) {
         </button>
       </div>
       {error && <p className="mb-2 text-[10px] text-red-400">{error}</p>}
-      <div className="mt-2 grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-2">
+      <div className="mt-2 grid min-h-0 flex-1 grid-cols-2 auto-rows-fr gap-2">
         {latestBatch.map((gen) => {
           const url = imageUrl(gen);
           const isPicked = gen.picked === 1;

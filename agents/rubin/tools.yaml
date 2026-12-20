@@ -8,7 +8,7 @@ role: "Creative Catalyst"
 
 llm:
   provider: openrouter
-  model: anthropic/claude-opus-4.6   # Rubin deserves the best model
+  model: qwen/qwen3.8-27b
   temperature: 0.9                    # Meditative, slightly unpredictable
   max_tokens: 512                     # Never more than 3 sentences
 

@@ -6,20 +6,21 @@
 uv run python -m evals.action_harness --audio "/path/to/song.flac"
 ```
 
-The persistent `report.json` verifies the accepted bytes, track row, emitted event,
-vault copy, and matching SHA-256 hashes. A passing result is `action_backed`; an
-agent response by itself can never pass.
-
-Use `--full-pipeline` only with production credentials and dependencies. It also
+The command defaults to the full production pipeline. Its persistent `report.json`
 requires real analysis and timed-segment rows, four non-empty stems, audio features,
-an embedding, a release-state transition, and a clean dispatcher exit. It does not
-mock any service or convert provider errors into passes.
+an embedding, a release-state transition, agent reviews, prewarmed voices, matching
+SHA-256 copies, and a clean dispatcher exit. An independent live model also hears the
+original audio and scores the persisted input/output for groundedness, specificity,
+actionability, role fidelity, coherence, and visual imagination. It does not mock any
+service or convert provider errors into passes.
+
+`--intake-only` is a diagnostic for hashing/copying only and is not a release eval.
 
 Use the quality budgets to make speed and concision regressions fail visibly:
 
 ```bash
 uv run python -m evals.action_harness --audio "/path/to/song.flac" \
-  --full-pipeline --max-runtime-seconds 55 \
+  --max-runtime-seconds 55 \
   --max-agent-words 40 --max-average-agent-words 35
 ```
 

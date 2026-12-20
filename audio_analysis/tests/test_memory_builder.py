@@ -351,8 +351,8 @@ async def test_build_memory_full_flow(db_path: str, sample_analysis: AudioAnalys
                 request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
             )
 
-    with patch("audio_analysis.memory_builder.httpx.AsyncClient", MockAsyncClient), \
-         patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}):
+    with patch("coordination.agent_llm.httpx.AsyncClient", MockAsyncClient), \
+          patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}):
         ctx = await build_memory(db_path, track_id=1, analysis=sample_analysis)
 
     assert ctx.track_id == 1

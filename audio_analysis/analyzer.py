@@ -70,7 +70,7 @@ async def analyze_async(
     else:
         try:
             track_context = await build_memory(
-                db_path, track_id, analysis, model=model, api_key=api_key,
+                db_path, track_id, analysis, api_key=api_key,
             )
             logger.info(
                 "Analysis + memory stored for track %d (%d confirmed patterns)",

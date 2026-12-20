@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isAgentName } from "../hooks/useAgentMessages";
 import type { AgentName } from "../hooks/useAgentMessages";
 import { useLiveMode } from "../hooks/useLiveMode";
@@ -8,16 +8,18 @@ import { useVerdict } from "../hooks/useVerdict";
 import { kickOffDebate, sendAgentMessage } from "../lib/hermes-bridge";
 import type { Feedback, Track } from "../lib/hermes-bridge";
 import { getActivePlaybackTime } from "../lib/track-playback";
+import { subscribeVoicePlayback } from "../lib/voice-playback";
 import { derivePipelinePhase } from "../lib/pipeline-phase";
 import type { ReleaseState } from "../lib/state-machine";
-import { AGENT_ORDER, SUMMARY_INTENTS, HIDDEN_INTENTS } from "../lib/agents";
+import { AGENT_META, AGENT_ORDER, SUMMARY_INTENTS, HIDDEN_INTENTS } from "../lib/agents";
 import { VERDICT_META } from "../lib/verdict";
 import ArtworkVariants from "./ArtworkVariants";
 import RoundTableCanvas from "./RoundTableCanvas";
+import VoicePlayButton from "./VoicePlayButton";
 import SegmentTimeline from "./SegmentTimeline";
 
 const LIVE_MODE_STATUS_LABEL: Record<LiveModeMicState, string> = {
-  off: "Live Mode off",
+  off: "Playback caught up",
   "waiting-round": "Waiting for agents to finish…",
   "agents-speaking": "Agents speaking…",
   "requesting-mic": "Connecting microphone…",
@@ -43,6 +45,10 @@ interface Props {
   messages: Feedback[];
   title?: string;
   onMessagesChanged?: () => void | Promise<void>;
+  /** When set to the open track's id, Live Mode switches itself on once. */
+  autoLiveTrackId?: number | null;
+  markerFocus?: { ids: number[]; timestamp: number } | null;
+  clearMarkerFocus?: () => void;
 }
 
 export default function RoundtableReview({
@@ -50,6 +56,9 @@ export default function RoundtableReview({
   messages,
   title = "Roundtable",
   onMessagesChanged,
+  autoLiveTrackId = null,
+  markerFocus = null,
+  clearMarkerFocus,
 }: Props) {
   const visibleMessages = useMemo(
     () =>
@@ -70,6 +79,10 @@ export default function RoundtableReview({
     () => visibleMessages.filter((m) => m.direction === "outbound" && isAgentName(m.agent)),
     [visibleMessages],
   );
+
+  const [speakingId, setSpeakingId] = useState<number | null>(null);
+  useEffect(() => subscribeVoicePlayback((snapshot) => setSpeakingId(snapshot.playing ? snapshot.messageId : null)), []);
+
 
   const outboundByAgent = useMemo(() => {
     const map = new Map<AgentName, Feedback[]>();
@@ -93,10 +106,7 @@ export default function RoundtableReview({
         .find((m) => m.direction === "outbound" && SUMMARY_INTENTS.has(m.intent ?? "")) ?? null,
     [visibleMessages],
   );
-  const latestArtistMessage = useMemo(
-    () => [...visibleMessages].reverse().find((m) => m.direction === "inbound") ?? null,
-    [visibleMessages],
-  );
+
 
   const phaseInfo = track ? derivePipelinePhase(track.state as ReleaseState, messages) : null;
 
@@ -108,6 +118,84 @@ export default function RoundtableReview({
     phaseInfo,
     onMessageSent: onMessagesChanged,
   });
+
+  // A freshly dropped track automatically plays the discussion as it arrives.
+  // Microphone conversation is separately opt-in.
+  const autoLiveDoneRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      autoLiveTrackId != null &&
+      track?.id === autoLiveTrackId &&
+      autoLiveDoneRef.current !== autoLiveTrackId &&
+      !liveMode.enabled
+    ) {
+      autoLiveDoneRef.current = autoLiveTrackId;
+      liveMode.toggle();
+    }
+  }, [autoLiveTrackId, track?.id, liveMode]);
+
+  const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
+  const [agentFilter, setAgentFilter] = useState<AgentName | null>(null);
+  const [panel, setPanel] = useState<"discussion" | "verdict" | "artwork">("discussion");
+  const [textPage, setTextPage] = useState(0);
+  useEffect(() => { setSelectedMessageId(null); setAgentFilter(null); setPanel("discussion"); setTextPage(0); }, [track?.id]);
+  useEffect(() => {
+    if (!markerFocus) return;
+    setPanel("discussion"); setAgentFilter(null); setSelectedMessageId(markerFocus.ids[0] ?? null); setTextPage(0);
+  }, [markerFocus]);
+  useEffect(() => {
+    if (!speakingId) return;
+    setPanel("discussion"); setAgentFilter(null); clearMarkerFocus?.(); setSelectedMessageId(speakingId); setTextPage(0);
+  }, [speakingId]);
+  const discussion = visibleMessages.filter((message) => (!markerFocus || markerFocus.ids.includes(message.id)) && (!agentFilter || message.agent === agentFilter));
+  const selectedIndex = Math.max(0, discussion.findIndex((message) => message.id === selectedMessageId));
+  const selected = discussion[selectedMessageId === null ? Math.max(0, discussion.length - 1) : selectedIndex] ?? null;
+  const currentIndex = selected ? discussion.indexOf(selected) : 0;
+  const chooseMessage = (id: number) => { setSelectedMessageId(id); setTextPage(0); };
+  const clearFilter = () => { clearMarkerFocus?.(); setAgentFilter(null); setSelectedMessageId(null); setTextPage(0); };
+  const selectAgent = (agent: AgentName | null) => { clearMarkerFocus?.(); setAgentFilter(agent); setPanel("discussion"); setSelectedMessageId(null); setTextPage(0); };
+  const detailRef = useRef<HTMLDivElement>(null);
+  const [detailSize, setDetailSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = detailRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setDetailSize({ width: element.clientWidth, height: element.clientHeight });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [track?.id, panel, Boolean(selected)]);
+  const splitText = (text: string) => {
+    if (!detailSize.width || !detailSize.height) return [text];
+    // Use the available detail pane, not a fixed number of words. Reserve space
+    // for a possible wrap and conservatively account for the rendered font.
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return [text];
+    const style = detailRef.current && getComputedStyle(detailRef.current);
+    context.font = style?.font || "14px sans-serif";
+    const lineHeight = parseFloat(style?.lineHeight || "22") || 22;
+    const lineLimit = Math.max(1, Math.floor(detailSize.height / lineHeight) - 1);
+    const pages: string[] = [];
+    let lines: string[] = [];
+    let currentLine = "";
+    const flushLine = () => {
+      lines.push(currentLine);
+      currentLine = "";
+      if (lines.length === lineLimit) { pages.push(lines.join("\n")); lines = []; }
+    };
+    for (const paragraph of text.split("\n")) {
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const candidate = currentLine ? `${currentLine} ${word}` : word;
+        if (currentLine && context.measureText(candidate).width > detailSize.width - 8) flushLine();
+        currentLine = currentLine ? `${currentLine} ${word}` : word;
+      }
+      flushLine();
+    }
+    if (lines.length) pages.push(lines.join("\n"));
+    return pages.length ? pages : [text];
+  };
+  const selectorPageSize = window.innerWidth >= 1500 && window.innerHeight >= 900 ? 20 : 12;
+  const formatTimestamp = (seconds: number) => `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, "0")}`;
 
   const [replyText, setReplyText] = useState("");
   const [replySending, setReplySending] = useState(false);
@@ -135,16 +223,20 @@ export default function RoundtableReview({
 
   if (!track) {
     return (
-      <div className="card flex h-full min-h-0 items-center justify-center">
+      <div className="card flex min-h-40 items-center justify-center">
         <p className="text-sm text-zinc-600">Select a track to open the roundtable.</p>
       </div>
     );
   }
 
   const showArtwork = ART_STATES.has(track.state);
+  const reviewInProgress = track.state === "DRAFT" || track.state === "IN_REVIEW";
+  const revisionAreas = verdict?.next_action_kind === "request_revision" && verdict.next_action_payload && "focus_areas" in verdict.next_action_payload
+    ? verdict.next_action_payload.focus_areas
+    : [];
 
   return (
-    <div className="card flex h-full min-h-0 flex-col overflow-hidden p-3">
+    <div className="card flex min-h-0 flex-1 flex-col overflow-hidden p-2">
       <div className="flex shrink-0 items-center justify-between gap-3 pb-2">
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">{title}</p>
@@ -177,23 +269,30 @@ export default function RoundtableReview({
             onClick={() => {
               if (track.id != null) void kickOffDebate(track.id);
             }}
+            disabled={reviewInProgress}
             title="Agents argue it out with each other — listen in and interject anytime"
             className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-300 transition-colors hover:bg-violet-500/25"
           >
-            Let them talk
+            {reviewInProgress ? "Reviewing automatically" : "Reopen discussion"}
           </button>
           <button
             type="button"
             onClick={liveMode.toggle}
-            title="Hands-free voice round table: agents auto-voice, mic auto-listens"
+            title="Listen to the chronological agent discussion"
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
               liveMode.enabled
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "bg-surface-2 text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            {liveMode.enabled ? "Live Mode: On" : "Live Mode"}
+            {liveMode.enabled ? "Stop listening" : "Listen to roundtable"}
           </button>
+          {liveMode.enabled && (
+            <button type="button" aria-pressed={liveMode.microphoneEnabled} onClick={liveMode.toggleMicrophone}
+              className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+              {liveMode.microphoneEnabled ? "Mic on" : "Mic off"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -285,39 +384,52 @@ export default function RoundtableReview({
         </button>
       </div>
       {replyError && <p className="mb-2 shrink-0 text-[10px] text-red-400">{replyError}</p>}
-      {latestArtistMessage && (
-        <div className="mb-2 shrink-0 rounded-lg border border-label-500/20 bg-label-500/5 px-2.5 py-1.5">
-          <p className="text-[9px] font-semibold uppercase tracking-wide text-label-400">You</p>
-          <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-300">
-            {latestArtistMessage.message}
-          </p>
-        </div>
-      )}
-
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-        <div
-          className={`flex min-h-0 items-center justify-center overflow-hidden ${
-            showArtwork ? "flex-[3]" : "flex-1"
-          }`}
-        >
-          <div style={{ height: "100%", aspectRatio: "1", maxWidth: "100%" }}>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 overflow-hidden">
+        <div className="flex min-h-0 min-w-0 items-center justify-center">
+          <div className="aspect-square h-full max-h-full max-w-full">
             <RoundTableCanvas
               track={track}
               outboundByAgent={outboundByAgent}
               outboundStream={outboundStream}
               phaseInfo={phaseInfo}
-              summary={summary}
               verdict={verdict}
               onAct={() => { void act(); }}
               acting={acting}
+              onSelectAgent={selectAgent}
             />
           </div>
         </div>
-        {showArtwork && (
-          <div className="flex min-h-0 flex-[2] flex-col overflow-hidden">
-            <ArtworkVariants trackId={track.id} trackTitle={track.title ?? "Untitled"} />
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-3 bg-surface-2 p-3" aria-label="Roundtable discussion">
+          <div className="flex shrink-0 items-center gap-2 border-b border-surface-3 pb-2">
+            <button type="button" onClick={() => { setPanel("discussion"); setTextPage(0); }} className={`rounded-md px-2 py-1 text-xs font-semibold ${panel === "discussion" ? "bg-label-500/20 text-label-300" : "text-zinc-400"}`}>Discussion</button>
+            {verdict && <button type="button" onClick={() => { setPanel("verdict"); setTextPage(0); }} className={`rounded-md px-2 py-1 text-xs font-semibold ${panel === "verdict" ? "bg-label-500/20 text-label-300" : "text-zinc-400"}`}>Conclusion</button>}
+            {showArtwork && <button type="button" onClick={() => { setPanel("artwork"); setTextPage(0); }} className={`rounded-md px-2 py-1 text-xs font-semibold ${panel === "artwork" ? "bg-label-500/20 text-label-300" : "text-zinc-400"}`}>Artwork</button>}
           </div>
-        )}
+          {panel === "artwork" && showArtwork ? <ArtworkVariants trackId={track.id} trackTitle={track.title ?? "Untitled"} /> : panel === "verdict" && verdict ? (() => {
+            const content = splitText([verdict.reasoning, ...revisionAreas.map((area, index) => `Revision ${index + 1}: ${area}`)].join("\n\n"));
+            const page = Math.min(textPage, content.length - 1);
+            return <div className="min-h-0 flex flex-1 flex-col gap-3 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-label-400">{VERDICT_META[verdict.recommendation].label}</p><h4 className="text-lg font-semibold leading-snug text-zinc-100">{verdict.headline}</h4><div ref={detailRef} className="min-h-0 flex-1 break-words whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">{content[page]}</div><div className="flex min-h-7 items-center justify-between text-xs">{content.length > 1 && <><button type="button" disabled={page === 0} onClick={() => setTextPage(page - 1)} className="btn-ghost disabled:opacity-30">Previous detail</button><span className="text-zinc-400">{page + 1} / {content.length}</span><button type="button" disabled={page === content.length - 1} onClick={() => setTextPage(page + 1)} className="btn-ghost disabled:opacity-30">Next detail</button></>}</div></div>;
+          })() : <>
+            <div className="flex shrink-0 items-center justify-between py-2 text-xs text-zinc-400"><span>{markerFocus ? `Timestamp ${formatTimestamp(markerFocus.timestamp)}` : agentFilter ? AGENT_META[agentFilter].label : "Chronological messages"}</span>{(markerFocus || agentFilter) && <button type="button" className="text-label-300" onClick={clearFilter}>Show all</button>}</div>
+            {selected ? (() => {
+              const meta = isAgentName(selected.agent) ? AGENT_META[selected.agent] : null;
+              const content = splitText(selected.message);
+              const page = Math.min(textPage, content.length - 1);
+              const listStart = Math.max(0, Math.floor(currentIndex / selectorPageSize) * selectorPageSize);
+              return <>
+                <div className="grid shrink-0 grid-cols-4 gap-1 pb-2 2xl:grid-cols-5">
+                  {discussion.slice(listStart, listStart + selectorPageSize).map((message, index) => <button type="button" key={message.id} onClick={() => chooseMessage(message.id)} className={`truncate rounded-md px-2 py-1 text-left text-[11px] ${message.id === selected.id ? "border border-label-500/50 bg-label-500/10 text-zinc-100" : "border border-surface-3 text-zinc-400"}`}>{listStart + index + 1}. {message.direction === "inbound" ? "You" : isAgentName(message.agent) ? AGENT_META[message.agent].label : message.agent}</button>)}
+                </div>
+                <article className="flex min-h-0 flex-1 flex-col gap-3 rounded-lg border border-surface-3 bg-surface-1 p-3" aria-live="polite">
+                  <div className="flex items-center gap-2"><span className="font-semibold" style={{ color: meta?.svgColor }}>{selected.direction === "inbound" ? "You" : meta?.label ?? selected.agent}</span>{selected.id === speakingId && <span className="text-[10px] text-label-300">Speaking</span>}{selected.timestamp_sec != null && <span className="text-xs text-zinc-500">{formatTimestamp(selected.timestamp_sec)}</span>}{selected.direction === "outbound" && <div className="ml-auto"><VoicePlayButton messageId={selected.id} /></div>}</div>
+                  <div ref={detailRef} className="min-h-0 flex-1 break-words whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">{content[page]}</div>
+                  <div className="flex min-h-7 items-center justify-between text-xs">{content.length > 1 && <><button type="button" disabled={page === 0} onClick={() => setTextPage(page - 1)} className="btn-ghost disabled:opacity-30">Previous detail</button><span className="text-zinc-400">{page + 1} / {content.length}</span><button type="button" disabled={page === content.length - 1} onClick={() => setTextPage(page + 1)} className="btn-ghost disabled:opacity-30">Next detail</button></>}</div>
+                </article>
+                <div className="flex shrink-0 items-center justify-between pt-2 text-xs"><button type="button" disabled={currentIndex === 0} onClick={() => chooseMessage(discussion[currentIndex - 1].id)} className="btn-ghost disabled:opacity-30">Previous message</button><span className="text-zinc-400">{currentIndex + 1} / {discussion.length}</span><button type="button" disabled={currentIndex === discussion.length - 1} onClick={() => chooseMessage(discussion[currentIndex + 1].id)} className="btn-ghost disabled:opacity-30">Next message</button></div>
+              </>;
+            })() : <p className="text-xs text-zinc-500">The discussion will appear here as each member speaks.</p>}
+          </>}
+        </section>
       </div>
     </div>
   );

@@ -10,7 +10,6 @@ import { subscribeVoicePlayback } from "../lib/voice-playback";
 import { subscribePlayback } from "../lib/track-playback";
 import { useVoiceLevels, useTrackLevels } from "../lib/audio-visualizer";
 import { useAnalysis } from "../hooks/useAnalysis";
-import VoicePlayButton from "./VoicePlayButton";
 
 const SEAT_RADIUS = 38;
 const TABLE_RADIUS = 23;
@@ -60,10 +59,10 @@ interface Props {
   outboundByAgent: Map<AgentName, Feedback[]>;
   outboundStream: Feedback[];
   phaseInfo: PhaseInfo | null;
-  summary: Feedback | null;
   verdict: Verdict | null;
   onAct: () => void;
   acting: boolean;
+  onSelectAgent?: (agent: AgentName | null) => void;
 }
 
 export default function RoundTableCanvas({
@@ -71,10 +70,10 @@ export default function RoundTableCanvas({
   outboundByAgent,
   outboundStream,
   phaseInfo,
-  summary,
   verdict,
   onAct,
   acting,
+  onSelectAgent,
 }: Props) {
   const seatCoords = useMemo(
     () => AGENT_ORDER.map((_, i) => getSeatCoords(i, AGENT_ORDER.length)),
@@ -223,23 +222,11 @@ export default function RoundTableCanvas({
     };
   }, [idleMode, replayStep, replayChain, seatCoords]);
 
-  const latestMessage = outboundStream[outboundStream.length - 1] ?? null;
-
-  // Speech bubble: radius 25 along the agent's angle
-  const bubbleCoords = useMemo(() => {
-    if (!selectedAgent) return null;
-    const idx = AGENT_ORDER.indexOf(selectedAgent);
-    const { angle } = seatCoords[idx];
-    return {
-      left: 50 + 25 * Math.cos(angle),
-      top: 50 + 25 * Math.sin(angle),
-    };
-  }, [selectedAgent, seatCoords]);
-
   if (!track) return null;
 
   const dismissAll = () => {
     setSelectedAgent(null);
+    onSelectAgent?.(null);
     setShowAudioSpecs(false);
   };
 
@@ -270,8 +257,8 @@ export default function RoundTableCanvas({
           width: `${TABLE_RADIUS * 2}%`,
           height: `${TABLE_RADIUS * 2}%`,
           background: trackPlaying
-            ? `radial-gradient(circle at 50% 50%, rgba(20, 184, 166, ${0.1 + trackLevels.energy * 0.2}) 0%, rgba(18, 18, 20, 0.98) 75%), var(--color-surface-1, #18181b)`
-            : "radial-gradient(ellipse at 35% 35%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.2) 60%), var(--color-surface-1, #18181b)",
+            ? `radial-gradient(circle at 50% 50%, rgba(20, 184, 166, ${0.1 + trackLevels.energy * 0.2}) 0%, rgba(18, 18, 20, 0.78) 75%), rgba(24, 24, 27, 0.5)`
+            : "radial-gradient(ellipse at 35% 35%, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.25) 60%), rgba(24, 24, 27, 0.5)",
           boxShadow: trackPlaying
             ? `0 0 ${20 + trackLevels.energy * 35}px rgba(20, 184, 166, ${0.25 + trackLevels.energy * 0.45}), inset 0 2px 20px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.1)`
             : "inset 0 2px 18px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.05)",
@@ -326,12 +313,6 @@ export default function RoundTableCanvas({
             <span className="rounded-full border border-label-500/30 bg-label-500/15 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-label-300 shadow-sm">
               {VERDICT_META[verdict.recommendation].label}
             </span>
-            <p className="text-[11px] font-bold leading-tight text-zinc-100 line-clamp-2 px-1">
-              {verdict.headline}
-            </p>
-            <p className="text-[9px] leading-snug text-zinc-400 line-clamp-2 px-1 whitespace-pre-wrap">
-              {verdict.reasoning}
-            </p>
             <button
               type="button"
               disabled={acting}
@@ -360,22 +341,7 @@ export default function RoundTableCanvas({
                 <p className="text-[12px] font-bold leading-tight text-zinc-100 line-clamp-1">
                   {track.title ?? "Untitled"}
                 </p>
-                {summary ? (
-                  <p className="text-[9px] leading-snug text-zinc-400 line-clamp-3 whitespace-pre-wrap">
-                    {summary.message}
-                  </p>
-                ) : latestMessage && isAgentName(latestMessage.agent) ? (
-                  <div className="mt-0.5 w-full border-t border-surface-3/50 pt-1">
-                    <p className="text-[9px] font-semibold text-zinc-500">
-                      {AGENT_META[latestMessage.agent as AgentName].label}
-                    </p>
-                    <p className="text-[9px] leading-snug text-zinc-400 line-clamp-2">
-                      {latestMessage.message}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-[9px] text-zinc-600">The room is listening.</p>
-                )}
+                <p className="text-[9px] text-zinc-600">The room is listening.</p>
               </>
             )}
           </div>
@@ -576,6 +542,7 @@ export default function RoundTableCanvas({
               e.stopPropagation();
               setShowAudioSpecs(false);
               setSelectedAgent(isSelected ? null : agent);
+              onSelectAgent?.(isSelected ? null : agent);
             }}
             className={`group flex w-20 flex-col items-center gap-1 transition-transform duration-200 ${
               isActive ? "hover:scale-105" : ""
@@ -738,70 +705,6 @@ export default function RoundTableCanvas({
         </div>
       )}
 
-      {/* Agent speech bubble */}
-      {selectedAgent && bubbleCoords && (() => {
-        const meta = AGENT_META[selectedAgent];
-        const history = outboundByAgent.get(selectedAgent) ?? [];
-        return (
-          <div
-            style={{
-              position: "absolute",
-              left: `${bubbleCoords.left}%`,
-              top: `${bubbleCoords.top}%`,
-              transform: "translate(-50%, -50%)",
-              width: "60%",
-              maxHeight: "58%",
-              zIndex: 30,
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="rounded-2xl border border-zinc-700 bg-zinc-900 p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] ring-1 ring-white/10 overflow-hidden flex flex-col"
-          >
-            <div className="mb-2.5 flex items-center justify-between gap-1 border-b border-zinc-800 pb-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold ${meta.border} ${meta.badge}`}
-                >
-                  {meta.initial}
-                </span>
-                <p className="text-sm font-bold text-zinc-100">{meta.label}</p>
-                <span className="text-[10px] uppercase font-semibold text-zinc-500 tracking-wider">
-                  {meta.role}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setSelectedAgent(null); }}
-                className="shrink-0 rounded-full p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200 transition-colors"
-              >
-                ✕
-              </button>
-            </div>
-            {history.length === 0 ? (
-              <p className="text-[11px] text-zinc-600">Nothing said yet</p>
-            ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto space-y-2.5 pr-0.5">
-                {history.map((msg, idx) => (
-                  <div key={msg.id}>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      {history.length > 1 ? (
-                        <p className="text-[10px] text-zinc-600">
-                          {idx === 0 ? "First" : `Update ${idx}`}
-                        </p>
-                      ) : (
-                        <span />
-                      )}
-                      <VoicePlayButton messageId={msg.id} />
-                    </div>
-                    <p className="text-[12px] leading-relaxed text-zinc-300 whitespace-pre-wrap">
-                      {msg.message}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
     </div>
   );
 }

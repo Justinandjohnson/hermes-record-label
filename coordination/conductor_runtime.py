@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from coordination import channel_gateway
 from coordination.gamification.streaks import StreakTracker
 from coordination.gamification.weekly_summary import WeeklySummaryGenerator
 from coordination.state_machine import ReleaseState
@@ -149,6 +150,8 @@ class StudioConductorRuntime:
         # in-progress pipeline run for the single SQLite writer slot. Sharing
         # the lock serializes the two instead of contending.
         self._pipeline_lock = pipeline_lock
+        from session_intelligence.ableton_live_activity import LiveActivityMonitor
+        self._live_activity = LiveActivityMonitor(db_path)
         self._stop_event = threading.Event()
         self._thread = threading.Thread(
             target=self._run_loop,
@@ -160,9 +163,11 @@ class StudioConductorRuntime:
         if self._thread.is_alive():
             return
         self._thread.start()
+        self._live_activity.start()
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop_event.set()
+        self._live_activity.stop()
         if self._thread.is_alive():
             self._thread.join(timeout=timeout)
 
@@ -174,11 +179,42 @@ class StudioConductorRuntime:
             nags_enqueued = self._process_timeout_nags(conn, run_now)
             weekly_actions = self._process_weekly_summary(conn, run_now)
             scheduled_processed = self._process_scheduled_messages(conn, run_now)
+        try:
+            from session_intelligence.session_tracker import monitor_project_saves
+
+            settings = _load_settings_file(self.db_path)
+            project_folder = settings.get("ableton_project_folder")
+            if project_folder:
+                monitor_project_saves(Path(project_folder), self.db_path,
+                                      import_history=bool(settings.get("ableton_import_history")))
+        except Exception:
+            logger.exception("Ableton save monitoring failed; retrying next cycle")
+        try:
+            from session_intelligence.dallas_inventory import refresh_inventory
+
+            settings = _load_settings_file(self.db_path)
+            project_folder = settings.get("ableton_project_folder")
+            if project_folder and settings.get("dallas_inventory_enabled"):
+                refresh_inventory(Path(project_folder), self.db_path, limit=16)
+        except Exception:
+            logger.exception("Dallas project inventory refresh failed; retrying next cycle")
+        try:
+            from session_intelligence.track_calendar import sync_catalog_calendar
+
+            sync_catalog_calendar(self.db_path)
+        except Exception:
+            logger.exception("Calendar reconciliation failed; retrying next cycle")
+        try:
+            sms_escalations = channel_gateway.escalate_unanswered(run_now)
+        except channel_gateway.ChannelGatewayError as exc:
+            logger.warning("SMS escalation failed, retrying next cycle: %s", exc)
+            sms_escalations = 0
         return {
             "pending_processed": pending_processed,
             "nags_enqueued": nags_enqueued,
             "weekly_actions": weekly_actions,
             "scheduled_processed": scheduled_processed,
+            "sms_escalations": channel_gateway.escalate_unanswered(run_now),
         }
 
     def _run_loop(self) -> None:
@@ -233,42 +269,58 @@ class StudioConductorRuntime:
             return 0
 
         delivered = 0
-        with conn:
-            for row in rows:
-                message = str(row["refined_draft"] or row["draft"] or "").strip()
-                if not message:
-                    logger.warning("Skipping empty pending message id=%s", row["id"])
-                    continue
-                conn.execute(
-                    """
-                    INSERT INTO feedback
-                        (track_id, project_id, agent, message, channel, direction, intent)
-                    VALUES (?, ?, ?, ?, 'desktop', 'outbound', 'studio_queue_delivery')
-                    """,
-                    (
-                        row["track_id"],
-                        row["project_id"],
-                        row["from_agent"],
-                        message,
-                    ),
+        pending: list[tuple[Any, str]] = []
+        for row in rows:
+            message = str(row["refined_draft"] or row["draft"] or "").strip()
+            if not message:
+                logger.warning("Skipping empty pending message id=%s", row["id"])
+                continue
+            try:
+                channel, channel_id = channel_gateway.send_to_user(message)
+            except channel_gateway.ChannelGatewayError as exc:
+                logger.warning(
+                    "Channel delivery failed for pending message id=%s; "
+                    "stays pending for retry: %s",
+                    row["id"],
+                    exc,
                 )
-                conn.execute(
-                    """
-                    UPDATE pending_messages
-                       SET status = 'approved',
-                           refined_draft = ?,
-                           conductor_reasoning = ?,
-                           sent_at = ?
-                     WHERE id = ?
-                    """,
-                    (
-                        message,
-                        "Approved by in-process Studio conductor runtime.",
-                        _to_db_timestamp(now),
-                        row["id"],
-                    ),
-                )
-                delivered += 1
+                continue
+            pending.append((row, message, channel, channel_id))
+
+        if pending:
+            with conn:
+                for row, message, channel, channel_id in pending:
+                    conn.execute(
+                        """
+                        INSERT INTO feedback
+                            (track_id, project_id, agent, message, channel, direction, intent)
+                        VALUES (?, ?, ?, ?, 'desktop', 'outbound', 'studio_queue_delivery')
+                        """,
+                        (
+                            row["track_id"],
+                            row["project_id"],
+                            row["from_agent"],
+                            message,
+                        ),
+                    )
+                    conn.execute(
+                        """
+                        UPDATE pending_messages
+                           SET status = 'approved',
+                               refined_draft = ?,
+                               conductor_reasoning = ?,
+                               sent_at = ?
+                         WHERE id = ?
+                        """,
+                        (
+                            message,
+                            f"Approved by in-process Studio conductor runtime. "
+                            f"Delivered via {channel} ({channel_id}).",
+                            _to_db_timestamp(now),
+                            row["id"],
+                        ),
+                    )
+                delivered = len(pending)
         return delivered
 
     def _process_scheduled_messages(

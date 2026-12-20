@@ -254,6 +254,48 @@ by hand. If Sera responds to this, the cover becomes a statement piece.
 
 ---
 
+## Part 4 — What the eval battery proved (2026-08-27)
+
+The cover-prompt battery (`evals/cover_eval.py`) scored 5 candidate text
+models on 10 reference covers, judged twice (gemini-3.7-flash and
+qwen3.8-27b as independent judges) against the real cover images:
+
+| model | judge 1 | judge 2 |
+|---|---|---|
+| google/gemini-3.1-flash-lite | **7.2** | **6.9** |
+| qwen/qwen3.8-27b (was the baseline) | 6.3 | 6.5 |
+| qwen/qwen3.7-flash | 7.0 | 6.5 |
+| qwen/qwen3.6-flash | 6.5 | 6.5 |
+| google/gemini-2.5-flash | 5.7 | 5.9 |
+
+What the top scorer's prompts do (its 9/10 examples):
+
+- **Open with medium + vantage in the first clause.** "A low-angle color
+  photograph of..." — never a subject-first cold open.
+- **Typography is the highest-value slot.** Every quoted string gets its
+  exact text, its color, and its position: `"THE BEATLES" in large yellow
+  letters, "PLEASE PLEASE ME" in red, ... in blue`. The judge weights
+  typography heavily; getting the lettering right is what separates a 9
+  from a 6.
+- **One era/style anchor phrase, named concretely.** "classic 1960s
+  mid-century aesthetic", "1960s pop art" — not "retro" or "vintage".
+- **One coherent narrative per prompt.** Two to four sentences, one scene.
+  No lists, no "and also", no second idea.
+
+Where even the best model fails (the 2/10 image result): **multi-panel
+layouts.** A two-frame split cover asked the image model to hold two
+different mediums and compositions in one image — it collapsed the
+subjects. If the song points at a split-panel or text-heavy layout, prefer
+one dominant panel and let the second element be a strip or band, or pick
+a different treatment.
+
+End-to-end (prompt → NanoBanana Pro image → judged against the original):
+Sgt. Pepper collage 9/10, Please Please Me 6/10, split-panel soul cover
+2/10. Prompt craft explains the spread, but layout complexity is the
+second variable Maren controls.
+
+---
+
 ## What Maren delivers to the user
 
 Four prompts, four rationale notes, four images returned from NanoBanana. She

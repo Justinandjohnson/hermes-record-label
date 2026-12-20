@@ -3,6 +3,8 @@ import sqlite3
 import sys
 import types
 
+import pytest
+
 _mumble_stub = types.ModuleType("stem_separation.mumble_analyzer")
 _mumble_stub.MumbleAnalysis = object
 _mumble_stub.analyze_mumble = lambda *args, **kwargs: None
@@ -584,6 +586,168 @@ def test_track_approved_queues_exec_followups(tmp_path, monkeypatch):
         ("rhone", "track_approved"),
         ("rubin", "track_approved"),
     ]
+
+
+def test_artwork_pick_advances_track_to_approved(tmp_path, monkeypatch):
+    db_path = tmp_path / "hermes.db"
+    conn = _db(db_path)
+    _add_optional_post_drop_tables(conn)
+    conn.execute("UPDATE tracks SET state = 'ART_NEEDED' WHERE id = 1")
+    conn.execute(
+        """CREATE TABLE artwork_generations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            track_id INTEGER NOT NULL,
+            brief TEXT,
+            prompt TEXT,
+            variant_axis TEXT,
+            rationale TEXT,
+            model TEXT,
+            image_url TEXT,
+            picked INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )"""
+    )
+    conn.execute(
+        """INSERT INTO artwork_generations
+           (track_id, variant_axis, rationale, model, image_url, picked)
+           VALUES (1, 'vantage', 'the one that felt like the record',
+                   'google/gemini-3-pro-image-preview', '/tmp/cover.jpg', 1)"""
+    )
+    conn.commit()
+    conn.close()
+
+    _mock_agent_generation(monkeypatch)
+    result = TrackPipelineDispatcher(str(db_path)).process_event(
+        "artwork_submitted",
+        {"track_id": 1},
+    )
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    track = conn.execute("SELECT state FROM tracks WHERE id = 1").fetchone()
+    transitions = conn.execute(
+        "SELECT from_state, to_state, changed_by FROM release_states ORDER BY id"
+    ).fetchall()
+    feedback = conn.execute(
+        "SELECT agent, intent FROM feedback WHERE direction = 'outbound' ORDER BY id"
+    ).fetchall()
+    conn.close()
+
+    assert result["handled"] is True
+    assert result["state"] == "ART_APPROVED"
+    assert result["generation_id"] == 1
+    assert track["state"] == "ART_APPROVED"
+    assert [(r["from_state"], r["to_state"]) for r in transitions] == [
+        ("ART_NEEDED", "ART_SUBMITTED"),
+        ("ART_SUBMITTED", "ART_APPROVED"),
+    ]
+    assert transitions[0]["changed_by"] == "artist"
+    assert transitions[1]["changed_by"] == "creative_director"
+    assert any(
+        r["agent"] == "creative_director" and r["intent"] == "artwork_submitted"
+        for r in feedback
+    )
+    assert any(
+        r["agent"] == "manager" and r["intent"] == "art_approved_notification"
+        for r in feedback
+    )
+
+
+def test_release_date_set_advances_to_release_ready(tmp_path, monkeypatch):
+    db_path = tmp_path / "hermes.db"
+    conn = _db(db_path)
+    _add_optional_post_drop_tables(conn)
+    conn.execute("UPDATE tracks SET state = 'ART_APPROVED' WHERE id = 1")
+    conn.commit()
+    conn.close()
+
+    _mock_agent_generation(monkeypatch)
+    result = TrackPipelineDispatcher(str(db_path)).process_event(
+        "release_date_set",
+        {"track_id": 1, "release_date": "2026-09-01"},
+    )
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    track = conn.execute("SELECT state FROM tracks WHERE id = 1").fetchone()
+    transition = conn.execute(
+        "SELECT from_state, to_state, changed_by FROM release_states ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    project = conn.execute("SELECT target_release_date FROM projects LIMIT 1").fetchone()
+    feedback = conn.execute(
+        "SELECT agent, intent FROM feedback WHERE direction = 'outbound' ORDER BY id"
+    ).fetchall()
+    conn.close()
+
+    assert result["handled"] is True
+    assert result["state"] == "RELEASE_READY"
+    assert result["release_date"] == "2026-09-01"
+    assert track["state"] == "RELEASE_READY"
+    assert (transition["from_state"], transition["to_state"]) == (
+        "ART_APPROVED",
+        "RELEASE_READY",
+    )
+    assert transition["changed_by"] == "manager"
+    assert project["target_release_date"] == "2026-09-01"
+    assert any(
+        r["agent"] == "manager" and r["intent"] == "release_date_set" for r in feedback
+    )
+    assert any(
+        r["agent"] == "bandcamp" and r["intent"] == "release_date_confirmed"
+        for r in feedback
+    )
+
+
+def test_release_date_set_rejects_bad_date(tmp_path):
+    db_path = tmp_path / "hermes.db"
+    conn = _db(db_path)
+    _add_optional_post_drop_tables(conn)
+    conn.execute("UPDATE tracks SET state = 'ART_APPROVED' WHERE id = 1")
+    conn.commit()
+    conn.close()
+
+    with pytest.raises(PipelineError):
+        TrackPipelineDispatcher(str(db_path)).process_event(
+            "release_date_set",
+            {"track_id": 1, "release_date": "next tuesday"},
+        )
+
+
+def test_artist_message_release_date_routes_to_release_ready(tmp_path, monkeypatch):
+    db_path = tmp_path / "hermes.db"
+    conn = _db(db_path)
+    _add_optional_post_drop_tables(conn)
+    conn.execute("UPDATE tracks SET state = 'ART_APPROVED' WHERE id = 1")
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(
+        TrackPipelineDispatcher,
+        "_classify_artist_intent",
+        lambda self, message, context: (
+            dispatcher.IntentType.RELEASE_DATE,
+            0.95,
+            {"date": "2026-09-15"},
+            "artist set the drop date",
+        ),
+    )
+    _mock_agent_generation(monkeypatch)
+
+    result = TrackPipelineDispatcher(str(db_path)).process_event(
+        "artist_message_inbound",
+        {"track_id": 1, "message": "let's drop it september 15", "agent": "a_and_r"},
+    )
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    track = conn.execute("SELECT state FROM tracks WHERE id = 1").fetchone()
+    project = conn.execute("SELECT target_release_date FROM projects LIMIT 1").fetchone()
+    conn.close()
+
+    assert result["handled"] is True
+    assert result["intent"] == "release_date"
+    assert track["state"] == "RELEASE_READY"
+    assert project["target_release_date"] == "2026-09-15"
 
 
 def test_artist_message_approve_runs_approval_flow(tmp_path, monkeypatch):

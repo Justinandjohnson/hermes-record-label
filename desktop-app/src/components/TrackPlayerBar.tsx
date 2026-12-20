@@ -20,6 +20,7 @@ const FALLBACK_COLOR = "#a1a1aa";
 interface Props {
   track: Track | null;
   messages: Feedback[];
+  onMarkerFocus?: (selection: { ids: number[]; timestamp: number }) => void;
 }
 
 function formatTime(sec: number): string {
@@ -91,9 +92,9 @@ function markerMeta(message: Feedback) {
 
 /**
  * Animated, prominent player for the focus track with interactive timestamp markers,
- * audio-reactive visualizer waveform, and hoverable agent comment popovers.
+ * audio-reactive visualizer waveform, and timestamp links to the discussion.
  */
-export default function TrackPlayerBar({ track, messages }: Props) {
+export default function TrackPlayerBar({ track, messages, onMarkerFocus }: Props) {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [position, setPosition] = useState<PlaybackPositionSnapshot>({
@@ -103,37 +104,10 @@ export default function TrackPlayerBar({ track, messages }: Props) {
     looping: false,
   });
   const [openClusterId, setOpenClusterId] = useState<string | null>(null);
-  const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
   const [hoveredRatio, setHoveredRatio] = useState<number | null>(null);
   const draggingRef = useRef(false);
   const barRef = useRef<HTMLDivElement>(null);
-  const closeTimeoutRef = useRef<number | null>(null);
-
-  const handleMouseEnterCluster = (clusterId: string) => {
-    if (closeTimeoutRef.current !== null) {
-      window.clearTimeout(closeTimeoutRef.current);
-      closeTimeoutRef.current = null;
-    }
-    setHoveredClusterId(clusterId);
-  };
-
-  const handleMouseLeaveCluster = () => {
-    if (closeTimeoutRef.current !== null) {
-      window.clearTimeout(closeTimeoutRef.current);
-    }
-    closeTimeoutRef.current = window.setTimeout(() => {
-      setHoveredClusterId(null);
-      closeTimeoutRef.current = null;
-    }, 450);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (closeTimeoutRef.current !== null) {
-        window.clearTimeout(closeTimeoutRef.current);
-      }
-    };
-  }, []);
+  useEffect(() => { setOpenClusterId(null); }, [track?.id]);
 
   useEffect(
     () =>
@@ -223,7 +197,6 @@ export default function TrackPlayerBar({ track, messages }: Props) {
   const handlePointerLeave = () => {
     if (!draggingRef.current) {
       setHoveredRatio(null);
-      setHoveredClusterId(null);
     }
   };
 
@@ -231,20 +204,9 @@ export default function TrackPlayerBar({ track, messages }: Props) {
     draggingRef.current = false;
   };
 
-  // Active cluster popover: priority given to hoveredCluster, then openCluster
-  const activeCluster = useMemo(() => {
-    if (hoveredClusterId !== null) {
-      return clusters.find((c) => c.id === hoveredClusterId) ?? null;
-    }
-    if (openClusterId !== null) {
-      return clusters.find((c) => c.id === openClusterId) ?? null;
-    }
-    return null;
-  }, [hoveredClusterId, openClusterId, clusters]);
-
   return (
     <div
-      className={`workspace-panel relative mb-3.5 flex shrink-0 flex-col gap-2.5 rounded-2xl border border-surface-3/80 bg-surface-1/90 p-3.5 shadow-lg backdrop-blur-md transition-all duration-300 ${
+      className={`workspace-panel relative mb-2 flex shrink-0 flex-col gap-1.5 rounded-2xl border border-surface-3/80 bg-surface-1/90 p-2.5 shadow-lg backdrop-blur-md transition-all duration-300 ${
         playing ? "border-label-500/30 shadow-label-500/5" : ""
       }`}
     >
@@ -384,7 +346,7 @@ export default function TrackPlayerBar({ track, messages }: Props) {
               clusters.map((cluster) => {
                 const markerTs = cluster.timestampSec;
                 const left = Math.max(0, Math.min(100, (markerTs / duration) * 100));
-                const isHovered = cluster.id === hoveredClusterId;
+                const isHovered = false;
                 const isOpen = cluster.id === openClusterId;
                 const isNearPlayhead = playing && Math.abs(position.currentTime - markerTs) < 1.0;
                 const leadMessage = cluster.messages[0];
@@ -397,8 +359,6 @@ export default function TrackPlayerBar({ track, messages }: Props) {
                     key={cluster.id}
                     className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
                     style={{ left: `${left}%` }}
-                    onMouseEnter={() => handleMouseEnterCluster(cluster.id)}
-                    onMouseLeave={handleMouseLeaveCluster}
                   >
                     <button
                       type="button"
@@ -406,10 +366,13 @@ export default function TrackPlayerBar({ track, messages }: Props) {
                       title={`${count} comment${count > 1 ? "s" : ""} @ ${formatTime(markerTs)}`}
                       aria-label={`Comments at ${formatTime(markerTs)}`}
                       onPointerDown={(e) => e.stopPropagation()}
+                      onMouseEnter={() => onMarkerFocus?.({ ids: cluster.messages.map((message) => message.id), timestamp: markerTs })}
+                      onFocus={() => onMarkerFocus?.({ ids: cluster.messages.map((message) => message.id), timestamp: markerTs })}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (position.active && duration > 0) seekTrackPlayback(markerTs);
-                        setOpenClusterId(isOpen ? null : cluster.id);
+                        setOpenClusterId(cluster.id);
+                        onMarkerFocus?.({ ids: cluster.messages.map((message) => message.id), timestamp: markerTs });
                       }}
                     >
                       {/* Active pulse wave when playhead crosses the marker */}
@@ -450,91 +413,6 @@ export default function TrackPlayerBar({ track, messages }: Props) {
         </div>
       </div>
 
-      {/* Floating Interactive Comment Popover (opens downward below player bar) */}
-      {activeCluster && (() => {
-        const msgTs = activeCluster.timestampSec;
-        const leftPercent = duration > 0 ? Math.max(25, Math.min(75, (msgTs / duration) * 100)) : 50;
-
-        return (
-          <div
-            className="absolute top-full z-50 mt-3 w-[400px] max-w-[calc(100vw-40px)] -translate-x-1/2 rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-[0_20px_60px_rgba(0,0,0,0.95)] ring-1 ring-white/10"
-            style={{ left: `${leftPercent}%` }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseEnter={() => handleMouseEnterCluster(activeCluster.id)}
-            onMouseLeave={handleMouseLeaveCluster}
-          >
-            {/* Invisible hover bridge connecting timeline marker to the popover */}
-            <div className="absolute -top-4 inset-x-0 h-4 bg-transparent pointer-events-auto" />
-            <div className="mb-3 flex items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-label-500/20 px-2 py-0.5 font-mono text-xs font-bold text-label-300">
-                  @ {formatTime(msgTs)}
-                </span>
-                <span className="text-xs font-medium text-zinc-400">
-                  {activeCluster.messages.length} {activeCluster.messages.length === 1 ? "comment" : "comments"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {position.active && duration > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => seekTrackPlayback(msgTs)}
-                    className="text-xs text-label-400 hover:text-label-300 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 transition-colors font-semibold"
-                    title="Jump to this moment in track"
-                  >
-                    Seek ↷
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenClusterId(null);
-                    setHoveredClusterId(null);
-                  }}
-                  className="rounded-full p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 transition-colors"
-                  aria-label="Close popover"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-80 overflow-y-auto space-y-3 pr-1">
-              {activeCluster.messages.map((message) => {
-                const meta = markerMeta(message);
-                const isInbound = message.direction === "inbound";
-                const who = isInbound
-                  ? `You → ${meta?.label ?? message.agent}`
-                  : meta?.label ?? message.agent;
-                const color = meta?.svgColor ?? FALLBACK_COLOR;
-
-                return (
-                  <div
-                    key={message.id}
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 text-xs leading-relaxed transition-colors hover:border-zinc-700 shadow-sm"
-                  >
-                    <div className="mb-1.5 flex items-center gap-2">
-                      <span
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-black"
-                        style={{ backgroundColor: color }}
-                      >
-                        {meta?.initial ?? "•"}
-                      </span>
-                      <p className="truncate font-bold text-zinc-100">{who}</p>
-                      {message.intent && (
-                        <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-medium">
-                          {message.intent.replace(/_/g, " ")}
-                        </span>
-                      )}
-                    </div>
-                    <p className="whitespace-pre-wrap text-zinc-300 leading-normal">{message.message}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 }

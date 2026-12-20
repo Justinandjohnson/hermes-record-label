@@ -289,11 +289,13 @@ export async function fetchVoiceBlob(messageId: number): Promise<Blob> {
 export async function transcribeAudio(blob: Blob): Promise<string> {
   const { url: baseUrl, token } = await resolveApiAuth();
   const form = new FormData();
-  const extension = blob.type.includes("mp4")
-    ? "m4a"
-    : blob.type.includes("ogg")
-      ? "ogg"
-      : "webm";
+  const extension = blob.type.includes("wav")
+    ? "wav"
+    : blob.type.includes("mp4")
+      ? "m4a"
+      : blob.type.includes("ogg")
+        ? "ogg"
+        : "webm";
   form.append("file", blob, `utterance.${extension}`);
   const res = await fetch(`${baseUrl}/stt`, {
     method: "POST",
@@ -438,6 +440,76 @@ async function remotePost<T>(path: string, body: Record<string, unknown>): Promi
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${path}`);
   return res.json() as Promise<T>;
 }
+
+export type CalendarProvider = "google" | "composio";
+
+export interface CalendarStatus {
+  provider?: CalendarProvider | null;
+  composio_configured?: boolean;
+  authorization_url?: string | null;
+  client_configured: boolean;
+  connected: boolean;
+  calendar_name: string | null;
+  connecting: boolean;
+  error: string | null;
+}
+
+export interface CalendarFeedEvent {
+  id: string;
+  kind: string;
+  title: string;
+  date: string;
+  detail?: string;
+  track_id?: number;
+}
+export interface CalendarFeed { events: CalendarFeedEvent[]; connected: boolean; calendar_name: string | null }
+export const getCalendarFeed = () => remoteGet<CalendarFeed>("/calendar/feed");
+
+export interface DallasCount { label: string; count: number }
+export interface DallasAnalytics {
+  coverage: {
+    inventory_files: number; inventory_projects: number; parsed_files: number;
+    partial_files?: number; unreadable_files?: number; main_files?: number; dated_backup_files?: number;
+    earliest_backup?: string | null; latest_backup?: string | null; latest_indexed_at?: string | null;
+    observed_saves: number; historical_backups: number; inferred_sessions: number;
+    historical_inferred_sessions?: number; label_tracks: number; audio_feature_tracks: number;
+    audio_analysis_tracks?: number; notes: string[];
+  };
+  overview: {
+    active_days: number; projects_touched: number; observed_saves: number; historical_backups: number;
+    unique_exports: number; label_tracks: number; reviewed_tracks: number;
+    estimated_session_minutes: number; estimated_historical_window_minutes?: number;
+    observed_activity_days?: number; catalog_export_minutes?: number;
+    median_saves_per_session: number | null; longest_active_streak_days: number;
+  };
+  activity: { by_weekday: DallasCount[]; by_hour: DallasCount[]; by_month: DallasCount[]; weekday_hours?: number[][]; by_date?: { date: string; count: number; projects: DallasCount[] }[] };
+  live_work?: {
+    total_seconds: number;
+    last_observed_at: string | null;
+    tracking: boolean;
+    by_hour?: DallasCount[];
+    projects: { project_id: string; project_name: string; active_seconds: number; playback_seconds: number; playback_available: boolean; last_observed_at: string | null }[];
+    evidence: string;
+  };
+  sound: {
+    tempos: DallasCount[]; keys: DallasCount[]; plugins: DallasCount[];
+    instruments: DallasCount[]; genres: DallasCount[]; states: DallasCount[]; verdicts: DallasCount[];
+    measured_audio_tempos?: DallasCount[]; measured_audio_keys?: DallasCount[];
+    track_types?: DallasCount[]; clip_types?: DallasCount[]; time_signatures?: DallasCount[];
+  };
+  forecast: {
+    available: boolean; reason: string; sample_count: number;
+    windows: { weekday: string; hour: number; sessions: number; share: number }[];
+    validation_accuracy: number | null;
+  };
+  highlights: string[];
+}
+export const getDallasAnalytics = () => remoteGet<DallasAnalytics>("/dallas/analytics");
+export const getCalendarStatus = () => remoteGet<CalendarStatus>("/calendar/status");
+export const configureCalendarClient = (client: Record<string, unknown>) => remotePost<CalendarStatus>("/calendar/client", client);
+export const configureComposioCalendar = (apiKey: string, authConfigId: string) => remotePost<CalendarStatus>("/calendar/composio-config", { api_key: apiKey, auth_config_id: authConfigId });
+export const connectCalendar = (provider: CalendarProvider = "google") => remotePost<CalendarStatus>("/calendar/connect", { provider });
+export const disconnectCalendar = () => remotePost<CalendarStatus>("/calendar/disconnect", {});
 
 export async function vaultTrack(trackId: number, reason = "Moved to vault"): Promise<Track> {
   if (shouldUseRemote()) {

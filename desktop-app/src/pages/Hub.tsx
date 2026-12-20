@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { useTracks } from "../hooks/useHermesDB";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useProjects, useTracks } from "../hooks/useHermesDB";
 import { useAgentMessages } from "../hooks/useAgentMessages";
 import { deleteTrackTracking, transitionTrackState, vaultTrack } from "../lib/hermes-bridge";
 import RoundtableReview from "../components/RoundtableReview";
+import CalendarPopup from "../components/CalendarPopup";
 import TrackPlayerBar from "../components/TrackPlayerBar";
 import { preloadTrackAudio } from "../lib/track-playback";
 import { collectAudioFromDrop, uploadFiles } from "../lib/intake";
-import { STATE_COLORS, STATE_LABELS } from "../lib/state-machine";
+import { RELEASE_STATES, STATE_COLORS, STATE_LABELS } from "../lib/state-machine";
 import type { ReleaseState } from "../lib/state-machine";
 
 export default function Hub() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { tracks, refresh: refreshTracks } = useTracks();
+  const { projects } = useProjects();
   const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [markerFocus, setMarkerFocus] = useState<{ ids: number[]; timestamp: number } | null>(null);
+  useEffect(() => { setMarkerFocus(null); }, [selectedTrackId]);
+  // Set only by the drop flows — a freshly dropped track opens straight into Live Mode.
+  const [autoLiveTrackId, setAutoLiveTrackId] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const dragCounter = useRef(0);
   const [intakeState, setIntakeState] = useState<"idle" | "uploading" | "done" | "error">("idle");
@@ -35,15 +43,22 @@ export default function Hub() {
   useEffect(() => {
     if ((location.state as { selectNewest?: boolean })?.selectNewest && tracks.length > 0) {
       const newest = [...tracks].sort((a, b) => b.id - a.id)[0];
-      if (newest) setSelectedTrackId(newest.id);
+      if (newest) {
+        setSelectedTrackId(newest.id);
+        setAutoLiveTrackId(newest.id);
+        navigate(location.pathname + location.search, { replace: true, state: null });
+      }
     }
-  }, [location.state, tracks]);
+  }, [location.state, location.pathname, location.search, navigate, tracks]);
 
   // When dropped directly on the Hub page
   useEffect(() => {
     if (intakeState !== "done" || tracks.length === 0) return;
     const newest = [...tracks].sort((a, b) => b.id - a.id)[0];
-    if (newest) setSelectedTrackId(newest.id);
+    if (newest) {
+      setSelectedTrackId(newest.id);
+      setAutoLiveTrackId(newest.id);
+    }
     setIntakeState("idle");
   }, [intakeState, tracks]);
 
@@ -67,13 +82,23 @@ export default function Hub() {
     }
   };
 
-  const activeTracks = tracks.filter((t) => t.state !== "RELEASED" && t.state !== "VAULT");
-  // Sort by newest track first (id descending) so latest drops are always front & center
-  const sortedActiveTracks = [...activeTracks].sort((a, b) => b.id - a.id);
-  const preferredTrack = sortedActiveTracks[0];
-  const trackIdForAgent = selectedTrackId ?? preferredTrack?.id ?? null;
-  const { messages, loading: messagesLoading, refresh: refreshMessages } = useAgentMessages(trackIdForAgent);
-  const selectedTrack = activeTracks.find((t) => t.id === trackIdForAgent) ?? null;
+  // Kanban: every non-vaulted track, grouped by pipeline state in pipeline order.
+  const projectTitle = (id: number | null) =>
+    id == null ? null : projects.find((p) => p.id === id)?.title ?? null;
+  const boardTracks = tracks.filter((t) => t.state !== "VAULT");
+  const boardColumns = RELEASE_STATES.map((state) => ({
+    state,
+    items: boardTracks.filter((t) => t.state === state).sort((a, b) => b.id - a.id),
+  })).filter((col) => col.items.length > 0);
+
+  // No auto-start: the roundtable only opens once a track is dropped or a card is clicked.
+  const selectedTrack =
+    selectedTrackId == null
+      ? null
+      : boardTracks.find((t) => t.id === selectedTrackId) ?? null;
+  const { messages, loading: messagesLoading, refresh: refreshMessages } = useAgentMessages(
+    selectedTrack?.id ?? null,
+  );
 
   useEffect(() => {
     if (selectedTrack?.id) {
@@ -106,7 +131,8 @@ export default function Hub() {
       onDragLeave={() => { dragCounter.current--; if (dragCounter.current === 0) setDragOver(false); }}
       onDrop={(e) => void handleDrop(e)}
     >
-      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-3 py-3 lg:px-4">
+      {calendarOpen && <CalendarPopup onClose={() => setCalendarOpen(false)} />}
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden px-3 py-2 lg:px-4">
         <div className="mb-3 flex shrink-0 items-center justify-between gap-4 border-b border-surface-3 pb-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
@@ -115,19 +141,6 @@ export default function Hub() {
             <h1 className="mt-1 text-lg font-semibold text-zinc-100">Roundtable</h1>
           </div>
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Focus track"
-              value={trackIdForAgent ?? ""}
-              onChange={(e) => setSelectedTrackId(e.target.value ? Number(e.target.value) : null)}
-              className="rounded-lg border border-surface-3 bg-surface-1/80 px-3 py-2 text-sm font-medium text-zinc-200 focus:outline-none"
-            >
-              {sortedActiveTracks.length === 0 && <option value="">No active track</option>}
-              {sortedActiveTracks.map((track) => (
-                <option key={track.id} value={track.id} className="bg-surface-1">
-                  {track.title ?? "Untitled"}{track.format ? ` · ${track.format}` : ""}
-                </option>
-              ))}
-            </select>
             {selectedTrack && (
               <span className={`state-badge text-white ${STATE_COLORS[selectedTrack.state as ReleaseState] ?? "bg-zinc-600"}`}>
                 {STATE_LABELS[selectedTrack.state as ReleaseState] ?? selectedTrack.state}
@@ -162,18 +175,69 @@ export default function Hub() {
                 Delete
               </button>
             )}
+            <button type="button" onClick={() => setCalendarOpen(true)} aria-haspopup="dialog" className="btn-ghost text-xs px-2.5 py-2">Calendar</button>
             <a href="/drop" className="btn-primary text-sm">Drop track</a>
           </div>
         </div>
 
-        <TrackPlayerBar track={selectedTrack} messages={messages} />
+        <div className="mb-3 flex shrink-0 gap-3 overflow-x-auto pb-1">
+          {boardColumns.length === 0 && (
+            <div className="flex h-16 w-full items-center justify-center rounded-lg border border-dashed border-surface-3">
+              <p className="text-xs text-zinc-600">
+                No tracks yet — drop audio anywhere to start the roundtable.
+              </p>
+            </div>
+          )}
+          {boardColumns.map((col) => (
+            <div key={col.state} className="flex shrink-0 flex-col gap-1">
+              <div className="flex items-center gap-1.5 px-0.5">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATE_COLORS[col.state]}`} />
+                <span className="truncate text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                  {STATE_LABELS[col.state]}
+                </span>
+                <span className="text-[10px] text-zinc-600">{col.items.length}</span>
+              </div>
+              <div className="flex gap-1.5">
+                {col.items.map((track) => {
+                  const isCurrent = track.id === selectedTrack?.id;
+                  const project = projectTitle(track.project_id);
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => setSelectedTrackId(track.id)}
+                      title={project ? `Project: ${project}` : undefined}
+                      className={`w-36 rounded-lg border px-2 py-1 text-left transition-colors ${
+                        isCurrent
+                          ? "border-label-500/50 bg-label-500/10"
+                          : "border-surface-3 bg-surface-1/60 hover:bg-surface-2"
+                      }`}
+                    >
+                      <p className="truncate text-xs font-medium text-zinc-200">
+                        {track.title ?? "Untitled"}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-zinc-500">
+                        {[project, track.format].filter(Boolean).join(" · ") || "—"}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
 
-        <section className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
+        <TrackPlayerBar track={selectedTrack} messages={messages} onMarkerFocus={setMarkerFocus} />
+
+        <section className="mt-1 flex min-h-0 flex-1 flex-col">
           <RoundtableReview
             track={selectedTrack}
             messages={messages}
             title={messagesLoading ? "Roundtable · syncing" : "Live roundtable"}
             onMessagesChanged={refreshMessages}
+            autoLiveTrackId={autoLiveTrackId}
+            markerFocus={markerFocus}
+            clearMarkerFocus={() => setMarkerFocus(null)}
           />
         </section>
       </div>

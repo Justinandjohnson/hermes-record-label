@@ -192,7 +192,7 @@ async def test_analyze_async_full_pipeline(tmp_audio_file: Path, tmp_db: str) ->
     client = _openrouter_client_factory([SAMPLE_GEMINI_RESPONSE, SAMPLE_MEMORY_RESPONSE])
 
     with patch("audio_analysis.gemini_client.httpx.AsyncClient", client), \
-         patch("audio_analysis.memory_builder.httpx.AsyncClient", client), \
+         patch("coordination.agent_llm.httpx.AsyncClient", client), \
          patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}):
         result = await analyze_async(
             str(tmp_audio_file),
@@ -313,7 +313,7 @@ async def test_analyze_async_memory_failure_still_stores(
     )
 
     with patch("audio_analysis.gemini_client.httpx.AsyncClient", client), \
-         patch("audio_analysis.memory_builder.httpx.AsyncClient", client), \
+         patch("coordination.agent_llm.httpx.AsyncClient", client), \
          patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}):
         result = await analyze_async(str(tmp_audio_file), tmp_db, track_id=7)
 

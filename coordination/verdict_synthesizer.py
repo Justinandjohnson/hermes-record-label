@@ -1,12 +1,12 @@
 """Verdict synthesizer — Dez closes the meeting.
 
-Reads every agent observation on a track, sends them to Claude via OpenRouter
-with the verdict prompt, and writes a structured `roundtable_verdicts` row.
+Reads every agent observation on a track and asks Dez (the manager agent)
+for the verdict, then writes a structured `roundtable_verdicts` row.
 
 The verdict is the single thing the user acts on. Each row carries:
   - recommendation: SHIP | REVISE | VAULT | MINE_FOR_LOOPS
   - headline: one short line for the table center
-  - reasoning: 2-4 sentences in Dez's voice
+  - reasoning: 3-6 substantive sentences in Dez's voice
   - next_action_kind: approve | request_revision | vault | wave_vault
   - next_action_payload: JSON details for the action (e.g. wave-vault segments)
 
@@ -19,27 +19,19 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 import httpx
 
-from audio_analysis.gemini_client import _openrouter_key
+from coordination.agent_llm import AgentLLMError, agent_api_key, agent_complete
 
 logger = logging.getLogger(__name__)
-
-OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-VERDICT_MODEL = "qwen/qwen3.8-27b"
-REPO_ROOT = Path(__file__).resolve().parents[1]
-DEZ_SOUL_PATH = REPO_ROOT / "agents" / "manager" / "SOUL.md"
 
 VALID_RECOMMENDATIONS = {"SHIP", "REVISE", "VAULT", "MINE_FOR_LOOPS"}
 VALID_NEXT_ACTIONS = {"approve", "request_revision", "vault", "wave_vault"}
 
-# Recommendation → default next_action_kind. The model can override but only
-# within the valid set; this gives it a sane prior.
+# Each recommendation has exactly one artist-facing next action.
 RECOMMENDATION_DEFAULTS = {
     "SHIP": "approve",
     "REVISE": "request_revision",
@@ -55,10 +47,6 @@ class VerdictSynthesisError(Exception):
 # ── Prompt construction ────────────────────────────────────────────────────
 
 
-def _load_dez_soul() -> str:
-    return DEZ_SOUL_PATH.read_text(encoding="utf-8")
-
-
 def _collect_feedback(conn: sqlite3.Connection, track_id: int) -> list[dict[str, Any]]:
     """Outbound agent messages on this track, oldest first."""
     rows = conn.execute(
@@ -67,6 +55,8 @@ def _collect_feedback(conn: sqlite3.Connection, track_id: int) -> list[dict[str,
           FROM feedback
          WHERE track_id = ?
            AND direction = 'outbound'
+           AND agent <> 'system'
+           AND COALESCE(intent, '') NOT IN ('pipeline_error', 'new_track_ack')
          ORDER BY datetime(created_at) ASC, id ASC
         """,
         (track_id,),
@@ -188,7 +178,7 @@ fences. The schema is:
 {{
   "recommendation": "SHIP" | "REVISE" | "VAULT" | "MINE_FOR_LOOPS",
   "headline": "<one short line, max 70 chars, your voice>",
-  "reasoning": "<2-4 sentences in Dez's voice, plain language, no jargon>",
+  "reasoning": "<3-6 substantive sentences in Dez's voice, plain language, no jargon>",
   "next_action_kind": "approve" | "request_revision" | "vault" | "wave_vault",
   "next_action_payload": {{ ... }}
 }}
@@ -198,8 +188,9 @@ Rules:
 - SHIP means the track is ready to move to artwork. Next action: "approve".
 - REVISE means it can land but the artist needs another pass. Next action:
   "request_revision". Payload: {{"focus_areas": ["string", ...]}} — at least
-  one concrete area the artist should focus on, drawn from the agent
-  observations.
+  one concrete area drawn from the observations. Prioritize the changes by impact,
+  give a timestamp or section when supported, specify the edit to try and what a successful
+  revision would sound like. Include a strength to preserve in the reasoning.
 - VAULT means the track isn't landing as a whole and nothing in it should be
   kept. Next action: "vault". Payload: {{}}.
 - MINE_FOR_LOOPS means the song doesn't ship, but one or more moments are
@@ -214,7 +205,8 @@ Rules:
   Dez's voice: direct, low-volume, decisive.
 - The reasoning names the strongest evidence from the observations. Quote a
   specific line or moment when you can.
-- Do not hedge. Pick one recommendation. The whole point of this step is
+- Address material disagreement or uncertainty instead of inventing consensus.
+- Do not hedge the recommendation. Pick one recommendation. The whole point of this step is
   conviction.
 """
 
@@ -222,28 +214,15 @@ Rules:
 # ── Model call ─────────────────────────────────────────────────────────────
 
 
-async def _call_claude(prompt: str, api_key: str) -> str:
-    """Send the verdict prompt to Claude via OpenRouter, return raw content."""
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    body = {
-        "model": VERDICT_MODEL,
-        "messages": [
-            {"role": "system", "content": _load_dez_soul()},
-            {"role": "user", "content": prompt},
-        ],
-        "temperature": 0.4,
-    }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.post(OPENROUTER_CHAT_URL, headers=headers, json=body)
-        response.raise_for_status()
-        data = response.json()
-    try:
-        return data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError) as exc:
-        raise VerdictSynthesisError(f"Unexpected OpenRouter shape: {data}") from exc
+async def _call_dez(prompt: str, api_key: str) -> str:
+    """Dez (the manager agent) speaks the verdict. Returns raw content."""
+    return await agent_complete(
+        "manager",
+        prompt,
+        temperature=0.4,
+        timeout=60.0,
+        api_key=api_key,
+    )
 
 
 # ── JSON parsing & validation ──────────────────────────────────────────────
@@ -289,6 +268,9 @@ def _validate_verdict(parsed: dict[str, Any]) -> dict[str, Any]:
             f"Invalid next_action_kind: {next_action_kind!r}. "
             f"Expected one of {sorted(VALID_NEXT_ACTIONS)}."
         )
+
+    if next_action_kind != RECOMMENDATION_DEFAULTS[recommendation]:
+        raise VerdictSynthesisError("next_action_kind must match its recommendation")
 
     next_action_payload = parsed.get("next_action_payload") or {}
     if not isinstance(next_action_payload, dict):
@@ -377,9 +359,10 @@ async def synthesize_verdict(
 
     Raises VerdictSynthesisError if anything in the chain fails (no row written).
     """
-    key = _openrouter_key(api_key or os.environ.get("OPENROUTER_API_KEY"))
-    if not key:
-        raise VerdictSynthesisError("OPENROUTER_API_KEY is not set")
+    try:
+        key = agent_api_key(api_key)
+    except AgentLLMError as exc:
+        raise VerdictSynthesisError(str(exc)) from exc
 
     conn = sqlite3.connect(db_path, timeout=60.0)
     conn.row_factory = sqlite3.Row
@@ -395,7 +378,10 @@ async def synthesize_verdict(
         lyrics = _lyrics_text(conn, track_id)
 
         prompt = _build_prompt(track, feedback, segments, essence, lyrics)
-        raw = await _call_claude(prompt, key)
+        try:
+            raw = await _call_dez(prompt, key)
+        except (AgentLLMError, httpx.HTTPError) as exc:
+            raise VerdictSynthesisError(f"Manager verdict failed: {exc}") from exc
         parsed = _parse_verdict_json(raw)
         verdict = _validate_verdict(parsed)
 

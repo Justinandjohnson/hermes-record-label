@@ -1,6 +1,13 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { useSettings } from "../hooks/useHermesDB";
 import {
+  getCalendarStatus,
+  configureCalendarClient,
+  configureComposioCalendar,
+  connectCalendar,
+  disconnectCalendar,
+  type CalendarStatus,
+  type CalendarProvider,
   getDataDir,
   getDbPath,
   getVoiceLibrary,
@@ -91,6 +98,87 @@ function Toggle({ enabled, onChange }: { enabled: boolean; onChange: (v: boolean
   );
 }
 
+function CalendarConnection() {
+  const [status, setStatus] = useState<CalendarStatus | null>(null);
+  const [provider, setProvider] = useState<CalendarProvider>("composio");
+  const [composioKey, setComposioKey] = useState("");
+  const [composioConfigId, setComposioConfigId] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    async function update() {
+      try {
+        const result = await getCalendarStatus();
+        if (active) setStatus(result);
+      } catch {
+        if (active) setError("Calendar settings are unavailable. Start the Hermes local API.");
+      }
+    }
+    void update();
+    const timer = window.setInterval(update, 2500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+  async function act(action: () => Promise<CalendarStatus>) {
+    setBusy(true);
+    setError("");
+    try { setStatus(await action()); }
+    catch { setError("Calendar setup could not be completed. Check the selected provider configuration and try again on the Hermes host."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section>
+      <SectionHeading>Google Calendar</SectionHeading>
+      <div className="card space-y-3">
+        <p className="text-sm text-zinc-300">Connect your own Google account to create a dedicated calendar for songs and release milestones.</p>
+        <p role="status" className="text-xs text-zinc-400">{status?.connected ? `Connected: ${status.calendar_name} via ${status.provider === "composio" ? "Composio" : "Google"}` : status?.connecting ? "Waiting for Google consent in your browser…" : "Not connected"}</p>
+        {!status?.connected && !status?.connecting && <>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Calendar connection provider">
+            {([['composio', 'Composio managed'], ['google', 'Direct Google OAuth']] as const).map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={provider === value} disabled={busy} onClick={() => setProvider(value)} className={`rounded-lg border px-3 py-2 text-sm text-left ${provider === value ? 'border-label-500 text-label-400' : 'border-surface-3 text-zinc-300'}`}>{label}</button>
+            ))}
+          </div>
+          {provider === "composio" ? <>
+            <p className="text-xs text-zinc-400">Composio manages the Google consent flow. Your connection belongs to this Hermes installation.</p>
+            <p className="text-xs text-zinc-400">Use your own Composio project. Create a managed Google Calendar OAuth configuration there, then enter its configuration ID and your project's API key. Hermes saves the credentials privately on this installation.</p>
+            <a className="text-xs text-label-400 underline" href="https://docs.composio.dev/toolkits/googlecalendar" target="_blank" rel="noreferrer">Composio Calendar setup</a>
+            <form className="space-y-2" onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                const result = await configureComposioCalendar(composioKey.trim(), composioConfigId.trim());
+                setComposioKey("");
+                setComposioConfigId("");
+                return result;
+              });
+            }}>
+              <label className="block text-xs text-zinc-300">Composio API key
+                <input type="password" autoComplete="off" value={composioKey} onChange={(event) => setComposioKey(event.target.value)} disabled={busy} placeholder={status?.composio_configured ? "Replace saved key" : "Enter your project's API key"} className="mt-1 block w-full rounded-lg border border-surface-3 bg-surface-1 px-3 py-2 text-sm text-zinc-100" />
+              </label>
+              <label className="block text-xs text-zinc-300">Google Calendar auth configuration ID
+                <input type="text" autoComplete="off" value={composioConfigId} onChange={(event) => setComposioConfigId(event.target.value)} disabled={busy} placeholder="ac_…" className="mt-1 block w-full rounded-lg border border-surface-3 bg-surface-1 px-3 py-2 text-sm text-zinc-100" />
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="submit" disabled={busy || !composioKey.trim() || !composioConfigId.trim()} className="rounded-lg border border-surface-3 px-3 py-2 text-sm text-zinc-300 disabled:opacity-50">Save Composio configuration</button>
+                {status?.composio_configured && <span className="text-xs text-zinc-400">Configuration saved</span>}
+              </div>
+            </form>
+          </> : <>
+          <p className="text-xs text-zinc-400">Enable the Google Calendar API in Google Cloud, create a Desktop OAuth client, and choose its downloaded JSON file. Hermes stores the credentials locally.</p>
+          <a className="text-xs text-label-400 underline" href="https://developers.google.com/workspace/calendar/api/quickstart/python#authorize_credentials_for_a_desktop_application" target="_blank" rel="noreferrer">Google setup instructions</a>
+          <input aria-label={status?.client_configured ? "Replace Google Desktop OAuth client JSON" : "Google Desktop OAuth client JSON"} type="file" accept="application/json,.json" disabled={busy} className="block text-xs text-zinc-300" onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void act(async () => configureCalendarClient(JSON.parse(await file.text())));
+          }} />
+          </>}
+        </>}
+        {status && !status.connected && <button disabled={busy || status.connecting || (provider === "composio" ? !status.composio_configured : !status.client_configured)} onClick={() => void act(() => connectCalendar(provider))} className="rounded-lg bg-label-500 px-3 py-2 text-sm text-black disabled:opacity-50">{provider === "composio" ? "Connect Google via Composio" : "Connect Google and create calendar"}</button>}
+        {status?.connected && <button disabled={busy} onClick={() => void act(disconnectCalendar)} className="rounded-lg border border-surface-3 px-3 py-2 text-sm text-zinc-300">Disconnect Google</button>}
+        {(error || status?.error) && <p role="alert" className="text-xs text-red-400">{error || status?.error}</p>}
+      </div>
+    </section>
+  );
+}
+
 export default function Settings() {
   const { settings, saveSettings, loading } = useSettings();
 
@@ -141,14 +229,21 @@ export default function Settings() {
         .catch(() => !cancelled && setVoiceStatus(null));
     load();
     const timer = window.setInterval(load, 5000);
-    getVoiceLibrary()
-      .then((v) => !cancelled && setVoiceLibrary(v))
-      .catch(() => !cancelled && setVoiceLibrary([]));
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
   }, []);
+
+  // The optional cloud library requires its own configured Fish key.
+  useEffect(() => {
+    if (!voiceStatus?.cloud_key_set) { setVoiceLibrary([]); return; }
+    let cancelled = false;
+    getVoiceLibrary()
+      .then((voices) => !cancelled && setVoiceLibrary(voices))
+      .catch(() => !cancelled && setVoiceLibrary([]));
+    return () => { cancelled = true; };
+  }, [voiceStatus?.cloud_key_set]);
 
   // Load diagnostics paths
   useEffect(() => {
@@ -208,6 +303,7 @@ export default function Settings() {
       <h1 className="text-2xl font-bold text-zinc-100 mb-8">Settings</h1>
 
       <div className="space-y-8">
+        <CalendarConnection />
         {/* ── Music Intake ──────────────────────────────────── */}
         <section>
           <SectionHeading>Music Intake</SectionHeading>
@@ -217,12 +313,12 @@ export default function Settings() {
             <div className="flex items-center gap-2 text-xs text-zinc-500 flex-wrap">
               <span className="bg-surface-2 border border-surface-3 rounded-lg px-3 py-1.5 font-mono text-zinc-300">Ableton folder</span>
               <span>→</span>
-              <span className="bg-blue-950/40 border border-blue-800/40 rounded-lg px-3 py-1.5 text-blue-300">Google Drive</span>
+              <span className="bg-blue-950/40 border border-blue-800/40 rounded-lg px-3 py-1.5 text-blue-300">Local catalog</span>
               <span>→</span>
-              <span className="bg-orange-950/40 border border-orange-800/40 rounded-lg px-3 py-1.5 text-orange-300">Backblaze B2</span>
+              <span className="bg-orange-950/40 border border-orange-800/40 rounded-lg px-3 py-1.5 text-orange-300">Label review</span>
             </div>
             <p className="text-[11px] text-zinc-600 -mt-2">
-              Set your Ableton bounce folder below. Every new audio file that lands there gets registered, pushed to Google Drive, and synced to the B2 vault automatically.
+              Choose your Ableton render folder. New or changed audio files are registered in the local catalog and queued for label review.
             </p>
 
             {/* Ableton export folder — the watched folder */}
@@ -238,20 +334,20 @@ export default function Settings() {
                 className="w-full bg-surface-2 border border-surface-3 rounded-lg px-3 py-2 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-label-500 transition-colors font-mono text-xs"
               />
               <p className="text-[11px] text-zinc-600 mt-1">
-                Paste the folder path where Ableton saves your exported/bounced tracks. The watcher monitors this folder recursively.
+                Paste the folder path where Ableton saves your exported/bounced tracks. Hermes watches audio files directly inside this folder.
               </p>
             </div>
 
             {/* Sync destinations — informational */}
             <div className="border-t border-surface-2 pt-4 space-y-2">
-              <p className="text-xs text-zinc-500 font-medium">Sync destinations (automatic)</p>
+              <p className="text-xs text-zinc-500 font-medium">Optional cloud destinations</p>
               <div className="flex items-center gap-2 text-[11px] text-zinc-500">
                 <span className="text-blue-400">🗂</span>
-                <span className="font-mono text-zinc-400">Google Drive → AI Record Label/inbox</span>
+                <span className="font-mono text-zinc-400">Google Drive, when separately configured</span>
               </div>
               <div className="flex items-center gap-2 text-[11px] text-zinc-500">
                 <span className="text-orange-400">☁</span>
-                <span className="font-mono text-zinc-400">Backblaze B2 → ai-record-label-vault</span>
+                <span className="font-mono text-zinc-400">Backblaze B2 vault, when separately configured</span>
               </div>
             </div>
 
@@ -276,8 +372,7 @@ export default function Settings() {
           <SectionHeading>Agent Voices</SectionHeading>
           <div className="card space-y-4">
             <p className="text-[11px] text-zinc-500">
-              Who reads the agents' lines out loud. Fish Local runs fully offline on your GPU and
-              prewarms automatically at startup.
+              Choose who reads the agents' lines out loud. Fish Local is optional and requires a separately installed local model and compatible GPU.
             </p>
             <div className="grid grid-cols-3 gap-2">
               {(
@@ -485,20 +580,20 @@ export default function Settings() {
           <SectionHeading>Remote Server</SectionHeading>
           <div className="card space-y-4">
             <p className="text-[11px] text-zinc-500">
-              On Windows — point this at your Mac's tunnel URL so the app reads data from the Mac instead of a local database. Leave blank on the Mac itself.
+              To connect this app to another Hermes installation, enter its URL and API token. Leave blank when using Hermes on this computer.
             </p>
             <InputField
               label="Tunnel URL"
               value={remoteUrl}
               onChange={setRemoteUrl}
               placeholder="https://xxxx.trycloudflare.com"
-              helper="Found in launch.sh output or ~/Library/Application Support/ai-record-label/.cloudflared.url on Mac"
+              helper="Use the URL provided by the host Hermes installation"
             />
             <InputField
               label="API Token"
               value={apiToken}
               onChange={setApiToken}
-              placeholder="Paste token from Mac"
+              placeholder="Paste token from the host"
               type="password"
               helper="Run: cat ~/Library/'Application Support'/ai-record-label/api_token.txt on the Mac"
             />

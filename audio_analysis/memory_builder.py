@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-import httpx
+from coordination.agent_llm import agent_complete
 
-from .gemini_client import DEFAULT_OPENROUTER_MODEL, OPENROUTER_URL, _openrouter_key
 from .models import (
     ArtistPatterns,
     AudioAnalysis,
@@ -168,10 +166,9 @@ async def _detect_patterns(
     previous_analyses: list[dict],
     existing_memory: list[AudioMemoryEntry],
     *,
-    model: str = DEFAULT_OPENROUTER_MODEL,
     api_key: str | None = None,
 ) -> dict:
-    """Call Gemini through OpenRouter to detect patterns across the catalog.
+    """Ravi (the a_and_r agent) detects patterns across the catalog.
 
     Returns the raw parsed JSON dict from the memory prompt.
     """
@@ -190,25 +187,15 @@ async def _detect_patterns(
         .replace("{new_analysis}", new_text)
     )
 
-    key = _openrouter_key(api_key or os.environ.get("OPENROUTER_API_KEY"))
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.3,
-        "max_tokens": 8192,
-        "response_format": {"type": "json_object"},
-    }
-    headers = {
-        "Authorization": f"Bearer {key}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://ai-record-label.local",
-        "X-Title": "AI Record Label",
-    }
-    async with httpx.AsyncClient(timeout=180) as client:
-        response = await client.post(OPENROUTER_URL, headers=headers, json=payload)
-        response.raise_for_status()
-    body = response.json()
-    raw = body["choices"][0]["message"]["content"] or ""
+    raw = await agent_complete(
+        "a_and_r",
+        prompt,
+        temperature=0.3,
+        max_tokens=8192,
+        response_format_json=True,
+        timeout=180.0,
+        api_key=api_key,
+    )
     text = raw.strip()
     if text.startswith("```"):
         lines = text.split("\n")
@@ -295,14 +282,13 @@ async def build_memory(
     track_id: int,
     analysis: AudioAnalysis,
     *,
-    model: str = DEFAULT_OPENROUTER_MODEL,
     api_key: str | None = None,
 ) -> TrackContext:
     """Run the memory-building pipeline after a new analysis.
 
     1. Stores the analysis in the DB.
     2. Loads all past analyses and existing memory.
-    3. Calls Gemini for pattern detection.
+    3. Asks Ravi (a_and_r) for pattern detection.
     4. Updates the audio_memory table.
     5. Returns TrackContext for the analyzed track.
     """
@@ -325,7 +311,6 @@ async def build_memory(
             new_analysis=new_analysis_dict,
             previous_analyses=previous,
             existing_memory=existing_memory,
-            model=model,
             api_key=api_key,
         )
     except Exception:
@@ -361,19 +346,18 @@ async def refresh_catalog_memory(
     db_path: str,
     anchor_track_id: int,
     *,
-    model: str = DEFAULT_OPENROUTER_MODEL,
     api_key: str | None = None,
 ) -> int:
     """Re-run cross-track pattern detection without re-storing any analysis.
 
     Used after a multi-track album drop so patterns across the full catalog are
-    detected in a single Gemini pass rather than track-by-track in isolation.
+    detected in a single Ravi (a_and_r) pass rather than track-by-track in
+    isolation.
 
     Args:
         db_path: Path to the SQLite database.
         anchor_track_id: The track to treat as "newest" in the prompt.  Usually
             the last track added to the project.
-        model: Model to use for pattern detection.
         api_key: Optional OpenRouter API key override.
 
     Returns:
@@ -407,7 +391,6 @@ async def refresh_catalog_memory(
         new_analysis=anchor,
         previous_analyses=previous,
         existing_memory=existing_memory,
-        model=model,
         api_key=api_key,
     )
 

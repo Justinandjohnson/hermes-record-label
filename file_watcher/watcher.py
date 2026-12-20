@@ -6,6 +6,7 @@ events, validates files, registers tracks, and emits Hermes events.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -53,7 +54,28 @@ _AUDIO_SUFFIXES = {".wav", ".flac", ".mp3", ".aiff", ".aif", ".ogg", ".m4a"}
 # Hermes event emitter (pluggable)
 # ---------------------------------------------------------------------------
 
-EventEmitter = Callable[[str, dict[str, Any]], None]
+EventEmitter = Callable[[str, dict[str, Any]], Any]
+
+
+class _LazyTrackPipelineDispatcher:
+    """Load the heavy audio pipeline only when the first track event arrives."""
+
+    def __init__(self, db_path: str) -> None:
+        self._db_path = db_path
+        self._dispatcher: EventEmitter | None = None
+        self._lock = threading.Lock()
+
+    def __call__(self, event: str, payload: dict[str, Any]) -> Any:
+        if self._dispatcher is None:
+            with self._lock:
+                if self._dispatcher is None:
+                    from coordination.dispatcher import TrackPipelineDispatcher
+
+                    logger.info("Loading track coordination pipeline on demand")
+                    self._dispatcher = TrackPipelineDispatcher(db_path=self._db_path)
+        dispatcher = self._dispatcher
+        assert dispatcher is not None
+        return dispatcher(event, payload)
 
 
 def _default_emitter(event_name: str, payload: dict[str, Any]) -> None:
@@ -139,12 +161,18 @@ class FileWatcherService:
         scan_interval: float = SCAN_INTERVAL_SECONDS,
         sync_destinations: list[Path] | None = None,
         b2_sync_script: Path | None = None,
+        resume_incomplete: bool = False,
+        settings_file: Path | None = None,
     ) -> None:
         self.watch_dir = Path(watch_dir)
         self.db_path = Path(db_path)
         self._emit = emit or _default_emitter
         self._poll_interval = poll_interval
         self._scan_interval = scan_interval
+        self._resume_incomplete = resume_incomplete
+        self._settings_file = settings_file
+        self._configured_export_dir: Path | None = None
+        self._export_baseline: dict[str, tuple[int, int]] = {}
         # Folders to mirror new files into (e.g. Google Drive inbox, B2 staging)
         self._sync_destinations: list[Path] = sync_destinations or []
         # Optional script to run for B2 sync after a file is copied
@@ -250,11 +278,24 @@ class FileWatcherService:
     def _scan_audio_files(self, now: float) -> list[str]:
         """Return settled audio files present in the watch directory."""
         paths: list[str] = []
+        self._read_export_directory()
         try:
             candidates = list(self.watch_dir.rglob("*"))
         except OSError:
             logger.exception("Failed to scan watch directory %s", self.watch_dir)
             return paths
+        if self._configured_export_dir is not None and self._configured_export_dir != self.watch_dir.resolve():
+            # A project tree may include multitrack samples and Ableton's own
+            # recordings. Only review actual top-level bounces in its export folder.
+            try:
+                for path in self._configured_export_dir.iterdir():
+                    if not path.is_file() or path.name.startswith(".") or path.suffix.lower() not in _AUDIO_SUFFIXES:
+                        continue
+                    stat = path.stat()
+                    if self._export_baseline.get(path.name) != (stat.st_size, stat.st_mtime_ns):
+                        candidates.append(path)
+            except OSError:
+                logger.warning("Ableton export folder is unavailable: %s", self._configured_export_dir)
         for path in candidates:
             if not path.is_file():
                 continue
@@ -270,6 +311,49 @@ class FileWatcherService:
                 continue
             paths.append(str_path)
         return paths
+
+    def _read_export_directory(self) -> None:
+        if self._settings_file is None:
+            return
+        try:
+            settings = json.loads(self._settings_file.read_text(encoding="utf-8-sig"))
+            value = settings.get("ableton_export_folder", "")
+            directory = Path(value).expanduser().resolve() if value else None
+        except (OSError, ValueError, TypeError):
+            return
+        if directory != self._configured_export_dir:
+            if directory is not None:
+                try:
+                    self._export_baseline = self._load_export_baseline(directory)
+                except OSError:
+                    logger.warning("Could not initialize Ableton export folder baseline: %s", directory)
+                    return
+            else:
+                self._export_baseline = {}
+            self._configured_export_dir = directory
+            logger.info("Ableton export folder: %s", directory or "not configured")
+
+    def _load_export_baseline(self, directory: Path) -> dict[str, tuple[int, int]]:
+        """Persist existing exports by size and mtime so activation does not queue the backlog."""
+        assert self._settings_file is not None
+        baseline_path = self._settings_file.with_name("ableton_export_baseline.json")
+        if baseline_path.exists():
+            baselines = json.loads(baseline_path.read_text(encoding="utf-8-sig"))
+        else:
+            baselines = {}
+        key = str(directory)
+        if key not in baselines:
+            snapshot = {}
+            for path in directory.iterdir():
+                if path.is_file() and not path.name.startswith(".") and path.suffix.lower() in _AUDIO_SUFFIXES:
+                    stat = path.stat()
+                    snapshot[path.name] = [stat.st_size, stat.st_mtime_ns]
+            baselines[key] = snapshot
+            temporary = baseline_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(baselines, indent=2), encoding="utf-8")
+            temporary.replace(baseline_path)
+            logger.info("Baselined %d existing Ableton exports in %s", len(snapshot), directory)
+        return {name: tuple(signature) for name, signature in baselines[key].items()}
 
     def _is_stably_settled(self, path: str, now: float) -> bool:
         """Return True after a file's size and mtime are unchanged across checks."""
@@ -320,10 +404,25 @@ class FileWatcherService:
             )
         except Exception:
             logger.exception("Failed to register track for %s", path)
-            return
+            raise
 
         if reg.duplicate:
-            logger.debug("Duplicate hash for %s -- skipping event", Path(path).name)
+            if self._resume_incomplete and reg.track_id is not None:
+                row = conn.execute(
+                    "SELECT title, file_path, version, parent_track_id, state FROM tracks WHERE id = ?",
+                    (reg.track_id,),
+                ).fetchone()
+                if row and row[4] in {"DRAFT", "IN_REVIEW"} and Path(row[1]) == Path(path):
+                    logger.info("Resuming incomplete review for track #%s", reg.track_id)
+                    self._emit("new_track_detected", {
+                        "track_id": reg.track_id,
+                        "title": row[0],
+                        "file_path": row[1],
+                        "version": row[2],
+                        "parent_track_id": row[3],
+                        "resume": True,
+                    })
+            logger.debug("Duplicate hash for %s -- skipping registration", Path(path).name)
             return
 
         if not reg.registered or reg.track_id is None:
@@ -357,8 +456,11 @@ class FileWatcherService:
                 "file_path": path,
                 "version": reg.track.version if reg.track else 1,
                 "parent_track_id": reg.track.parent_track_id if reg.track else None,
+                "preserve_source": not src.resolve().is_relative_to(self.watch_dir.resolve()),
             },
         )
+
+        self._refresh_registered_signature(conn, reg.track_id, src)
 
         # 5. Trigger B2 sync in background (non-blocking)
         if self._b2_sync_script and self._b2_sync_script.exists():
@@ -450,32 +552,30 @@ if __name__ == "__main__":
     _project = _positional[2] if len(_positional) > 2 else None
 
     _emitters: list[EventEmitter] = []
+    _session_emitter: EventEmitter | None = None
     try:
         from session_intelligence.watcher_integration import (
             SessionIntelligenceEmitter,  # type: ignore[import-untyped]
         )
 
         _emitter = SessionIntelligenceEmitter(db_path=_db, project_folder=_project)
-        if _project:
-            logger.info("Backfilling session history from %s", _project)
-            _emitter.scan_project_folder(_project)
         _emitters.append(_emitter)
+        _session_emitter = _emitter
         logger.info("Session intelligence active")
     except ImportError:
         logger.warning("session_intelligence not available; using default emitter")
 
-    try:
-        from coordination.dispatcher import TrackPipelineDispatcher
-
-        _emitters.append(TrackPipelineDispatcher(db_path=_db))
-        logger.info("Track coordination pipeline active")
-    except ImportError:
-        logger.warning("coordination dispatcher not available; track pipeline disabled")
+    _emitters.append(_LazyTrackPipelineDispatcher(db_path=_db))
+    logger.info("Track coordination pipeline ready (loads on first event)")
 
     def _emit_all(event: str, payload: dict[str, Any]) -> None:
         for emitter in _emitters:
             try:
-                emitter(event, payload)
+                if payload.get("resume") and emitter is _session_emitter:
+                    continue
+                result = emitter(event, payload)
+                if isinstance(result, dict) and result.get("error"):
+                    logger.error("Pipeline incomplete for track #%s: %s", payload.get("track_id"), result["error"])
             except Exception:
                 logger.exception("Emitter failed for event=%s payload=%s", event, payload)
 
@@ -485,6 +585,8 @@ if __name__ == "__main__":
         emit=_emit_all if _emitters else None,
         sync_destinations=_sync_dests if _sync_dests else None,
         b2_sync_script=_b2_script,
+        resume_incomplete=True,
+        settings_file=Path(_db).parent / "settings.json",
     )
     svc.start()
     try:

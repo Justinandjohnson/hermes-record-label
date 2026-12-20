@@ -10,6 +10,7 @@ import gzip
 import hashlib
 import logging
 from dataclasses import dataclass, field
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -30,6 +31,11 @@ class ALSInfo:
     clip_names: list[str] = field(default_factory=list)
     plugin_names: list[str] = field(default_factory=list)
     als_hash: str | None = None
+    parsed_xml: bool = False
+    track_type_counts: dict[str, int] = field(default_factory=dict)
+    clip_type_counts: dict[str, int] = field(default_factory=dict)
+    device_count: int | None = None
+    arrangement_end_beats: float | None = None
 
 
 _NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -209,7 +215,37 @@ def parse_als(path: Path) -> ALSInfo:
         logger.exception("Failed to parse XML in %s", path)
         return info
 
+    info.parsed_xml = True
     info.ableton_version = root.get("Creator") or root.get("MinorVersion")
+    try:
+        tracks = root.find("LiveSet/Tracks")
+        if tracks is not None:
+            info.track_type_counts = {
+                tag: len(tracks.findall(tag))
+                for tag in ("AudioTrack", "MidiTrack", "ReturnTrack", "GroupTrack")
+            }
+            info.clip_type_counts = {name: 0 for name in (
+                "session_audio", "session_midi", "arrangement_audio", "arrangement_midi"
+            )}
+            ends: list[float] = []
+            for tag, clip_kind in (("AudioClip", "audio"), ("MidiClip", "midi")):
+                for slot in tracks.iter("ClipSlotList"):
+                    info.clip_type_counts[f"session_{clip_kind}"] += sum(1 for _ in slot.iter(tag))
+                for arranger in tracks.iter("ArrangerAutomation"):
+                    for clip in arranger.findall(f"Events/{tag}"):
+                        info.clip_type_counts[f"arrangement_{clip_kind}"] += 1
+                        end = _value_attr(clip.find("CurrentEnd"))
+                        if end is not None:
+                            try:
+                                beats = float(end)
+                            except ValueError:
+                                continue
+                            if isfinite(beats) and beats >= 0:
+                                ends.append(beats)
+            info.arrangement_end_beats = max(ends) if ends else None
+            info.device_count = sum(len(devices) for devices in tracks.findall(".//DeviceChain/Devices"))
+    except Exception:
+        logger.exception("Structured project counts extraction failed for %s", path)
 
     try:
         info.bpm = _extract_bpm(root)

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import time
+import types
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -16,7 +18,29 @@ from file_watcher.watcher import (
     SETTLE_DELAY_SECONDS,
     FileWatcherService,
     _AudioFileHandler,
+    _LazyTrackPipelineDispatcher,
 )
+
+
+def test_track_pipeline_dispatcher_loads_on_first_event() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeDispatcher:
+        def __init__(self, db_path: str) -> None:
+            assert db_path == "test.db"
+
+        def __call__(self, event: str, payload: dict[str, Any]) -> None:
+            calls.append((event, payload))
+
+    fake_module = types.ModuleType("coordination.dispatcher")
+    fake_module.TrackPipelineDispatcher = FakeDispatcher  # type: ignore[attr-defined]
+    lazy = _LazyTrackPipelineDispatcher("test.db")
+    assert lazy._dispatcher is None
+
+    with patch.dict(sys.modules, {"coordination.dispatcher": fake_module}):
+        lazy("new_track_detected", {"track_id": 1})
+
+    assert calls == [("new_track_detected", {"track_id": 1})]
 
 
 # ---------------------------------------------------------------------------

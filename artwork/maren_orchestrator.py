@@ -5,19 +5,16 @@ End-to-end flow for cover art generation:
   1. Collect everything Maren needs to read for a track:
        lyrics, standout segments (visual_anchors), essence elements,
        and the roundtable observations.
-  2. Send all of that, plus Maren's SOUL and her nano_banana skill file,
-     to Claude on OpenRouter. Claude (as Maren) produces 4 variant prompts
-     in a strict JSON shape, each anchored to song content and committed to
-     a single domain lens.
-  3. Fire all 4 prompts to NanoBanana Pro in parallel.
+2. Maren (the creative_director agent) reads all of that, plus her
+   nano_banana skill file, and produces 4 variant prompts in a strict JSON
+   shape, each anchored to song content and committed to a single domain lens.
+  3. Fire all prompts to NanoBanana Pro in parallel.
   4. Write a row to `artwork_generations` per variant with the saved image
      path and Maren's rationale.
   5. Post a single feedback message from Maren to the roundtable, labeled
-     "Cover variants — \"<track title>\"", listing the four with their
-     rationale and image URLs.
+     "Cover variants — \"<track title>\"", listing each with its rationale and image URLs.
 
-Errors per variant are isolated — if one of the four fails, the other three
-still ship. The orchestrator returns the list of stored generation rows.
+Errors per variant are isolated — if one variant fails, the others still ship. The orchestrator returns the list of stored generation rows.
 """
 
 from __future__ import annotations
@@ -30,9 +27,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from audio_analysis.gemini_client import _openrouter_key
+from coordination.agent_llm import agent_complete
 
 from .nano_banana_client import (
     DEFAULT_MODEL as NANO_BANANA_DEFAULT_MODEL,
@@ -43,11 +39,7 @@ from .nano_banana_client import (
 
 logger = logging.getLogger(__name__)
 
-OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-BRIEF_MODEL = "anthropic/claude-sonnet-4.5"
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MAREN_SOUL_PATH = REPO_ROOT / "agents" / "creative_director" / "SOUL.md"
 MAREN_SKILL_PATH = REPO_ROOT / "agents" / "creative_director" / "skills" / "nano_banana.md"
 
 VALID_AXES = {"medium", "vantage", "era", "abstraction"}
@@ -161,13 +153,14 @@ def _build_brief_prompt(
     )
 
     return f"""You are Maren Lusk, the label's Creative Director. The track has just been
-approved by A&R and is in ART_NEEDED. Your job is to produce four variant
-cover-art prompts ready to send to NanoBanana Pro.
+approved by A&R and is in ART_NEEDED. Your job is to produce four or five
+ variant cover-art prompts (up to five — your call) ready to send to
+ NanoBanana Pro.
 
 You MUST follow the skill file rules in `agents/creative_director/skills/
 nano_banana.md`: the thematic anchor rule (one concrete image pulled from the
 materials below), the evidence requirement (every variant cites its source),
-and the variant axis rule (all four share the same anchor, diverge on exactly
+and the variant axis rule (all variants share the same anchor, diverge on exactly
 one axis). Banned starting points: mood words, palette descriptions, genre
 labels. The anchor is a noun phrase pulled from the song or the agents.
 
@@ -202,7 +195,7 @@ preamble. Schema:
       "rationale": "<one sentence: the source of the anchor + what this
                      variant is doing with it>"
     }},
-    ... (exactly 4 variants)
+    ... (4 or 5 variants — your call)
   ]
 }}
 
@@ -219,27 +212,14 @@ Rules for the prompts:
 
 
 async def _generate_brief(prompt: str, api_key: str) -> dict[str, Any]:
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    system_prompt = _load_text(MAREN_SOUL_PATH) + "\n\n---\n\n" + _load_text(MAREN_SKILL_PATH)
-    body = {
-        "model": BRIEF_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ],
-        "temperature": 0.6,
-    }
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        response = await client.post(OPENROUTER_CHAT_URL, headers=headers, json=body)
-        response.raise_for_status()
-        data = response.json()
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise MarenOrchestrationError(f"Unexpected OpenRouter shape: {data}") from exc
+    """Maren (creative_director agent) writes the brief + up to 5 variant prompts."""
+    content = await agent_complete(
+        "creative_director",
+        prompt,
+        system_extra=_load_text(MAREN_SKILL_PATH),
+        temperature=0.6,
+        api_key=api_key,
+    )
     return _parse_brief_json(content)
 
 
@@ -269,8 +249,8 @@ def _parse_brief_json(content: str) -> dict[str, Any]:
         )
 
     variants = parsed.get("variants")
-    if not isinstance(variants, list) or len(variants) != 4:
-        raise MarenOrchestrationError("variants must be a list of exactly 4 items")
+    if not isinstance(variants, list) or not (4 <= len(variants) <= 5):
+        raise MarenOrchestrationError("variants must be a list of 4 to 5 items")
     for i, v in enumerate(variants):
         if not isinstance(v, dict):
             raise MarenOrchestrationError(f"variant {i} is not an object")
@@ -375,7 +355,7 @@ async def generate_artwork_variants(
     nano_banana_model: str = NANO_BANANA_DEFAULT_MODEL,
     api_key: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Generate 4 cover-art variants for a track. Returns the stored rows.
+    """Generate up to 5 cover-art variants for a track. Returns the stored rows.
 
     Each row dict carries: id, track_id, brief, prompt, variant_axis, rationale,
     model, image_url (may be None if that variant failed).

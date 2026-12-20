@@ -1,4 +1,5 @@
 import { fetchTrackAudioBlob } from "./hermes-bridge";
+import { getVoiceAudioElement, stopVoicePlayback } from "./voice-playback";
 
 type PlaybackSnapshot = {
   trackId: number | null;
@@ -64,6 +65,9 @@ function emitPosition(): void {
 }
 
 audio.addEventListener("play", emit);
+getVoiceAudioElement().addEventListener("play", () => {
+  audio.pause();
+});
 audio.addEventListener("pause", () => {
   emit();
   emitPosition();
@@ -154,6 +158,7 @@ export function seekTrackPlayback(seconds: number): void {
 /** Jump back to 0 and play. */
 export function restartTrackPlayback(): void {
   if (activeTrackId === null) return;
+  stopVoicePlayback();
   audio.currentTime = 0;
   void audio.play().catch(() => undefined);
   emitPosition();
@@ -170,6 +175,7 @@ export async function toggleTrackPlayback(trackId: number): Promise<void> {
     audio.pause();
     return;
   }
+  stopVoicePlayback();
   loadingTrackId = trackId;
   emit();
   try {
@@ -179,6 +185,7 @@ export async function toggleTrackPlayback(trackId: number): Promise<void> {
       activeTrackId = trackId;
       emitPosition();
     }
+    stopVoicePlayback();
     await audio.play();
   } catch (error) {
     activeTrackId = null;

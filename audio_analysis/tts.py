@@ -97,6 +97,13 @@ def _current_provider(data_dir: Path) -> str:
     return provider if provider in VALID_PROVIDERS else "elevenlabs"
 
 
+def voice_provider_configured(data_dir: Path) -> bool:
+    """Whether optional speech prewarming has its provider credentials."""
+    provider = _current_provider(data_dir)
+    required_key = {"elevenlabs": "ELEVENLABS_API_KEY", "fish-cloud": "FISH_API_KEY"}.get(provider)
+    return required_key is None or bool(_env_key(required_key))
+
+
 def _fish_reference_id(agent: str, data_dir: Path | None = None) -> str | None:
     """Per-agent Fish voice: settings map (UI-editable) wins, then env, then None."""
     if data_dir is not None:

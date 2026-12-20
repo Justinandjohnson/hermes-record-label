@@ -96,6 +96,12 @@ TIMEOUT_RULES: list[TimeoutRule] = [
         description="Creative Director escalates when artwork is late relative to release date",
     ),
     TimeoutRule(
+        state=ReleaseState.ART_APPROVED,
+        max_duration=timedelta(days=3),
+        timeout_event="timeout_release_date_pending",
+        description="Manager asks for the release date when a track sits approved but undated >3 days",
+    ),
+    TimeoutRule(
         state=ReleaseState.RELEASE_READY,
         max_duration=timedelta(days=0),  # checked against release_date, not duration
         timeout_event="timeout_release_date_missed",

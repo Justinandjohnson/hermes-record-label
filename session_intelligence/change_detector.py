@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -87,6 +89,12 @@ def _fingerprint(path: Path) -> tuple[str | None, float | None]:
         import acoustid  # type: ignore[import-untyped]
     except ImportError:
         return None, None
+    # Honor an explicitly configured or system-installed fpcalc. The Windows
+    # launcher can also use the official executable kept in the local runtime.
+    if not os.environ.get("FPCALC") and shutil.which("fpcalc") is None:
+        local_fpcalc = Path(__file__).resolve().parents[1] / ".runtime" / "tools" / "fpcalc.exe"
+        if local_fpcalc.is_file():
+            os.environ["FPCALC"] = str(local_fpcalc)
     try:
         duration, fp_bytes = acoustid.fingerprint_file(str(path))
         fp = fp_bytes.decode("ascii") if isinstance(fp_bytes, bytes) else str(fp_bytes)

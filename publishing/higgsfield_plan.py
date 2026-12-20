@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
-import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
-from audio_analysis.gemini_client import _openrouter_key
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_PROMPT_MODEL = "openrouter/free"
+from coordination.agent_llm import agent_complete, agent_complete_sync
 
 
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
@@ -159,28 +154,19 @@ def _validate_model_params(model: dict[str, Any], params: dict[str, Any], shot: 
                 raise ValueError(f"Shot {shot} parameter {name} exceeds the model maximum")
 
 
-def _openrouter_json(system: str, user: dict[str, Any], api_key: str | None) -> dict[str, Any]:
-    key = _openrouter_key(api_key)
-    model = os.environ.get("OPENROUTER_PROMPT_MODEL", DEFAULT_PROMPT_MODEL).strip()
-    response = httpx.post(
-        OPENROUTER_URL,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json={
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(user, ensure_ascii=False)},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.75,
-        },
-        timeout=120,
+def _maren_json(task: str, user: dict[str, Any], api_key: str | None) -> dict[str, Any]:
+    """Maren (the creative_director agent) answers a video-planning task as JSON."""
+    content = agent_complete_sync(
+        "creative_director",
+        f"{task}\n\nInput:\n{json.dumps(user, ensure_ascii=False)}",
+        temperature=0.75,
+        response_format_json=True,
+        timeout=120.0,
+        api_key=api_key,
     )
-    response.raise_for_status()
-    content = response.json()["choices"][0]["message"]["content"]
     result = json.loads(content)
     if not isinstance(result, dict):
-        raise ValueError("Prompt generator returned a non-object response")
+        raise ValueError("Maren returned a non-object response")
     return result
 
 
@@ -202,7 +188,7 @@ def generate_concept_draft(
         raise ValueError("track_duration_seconds must be positive")
     model = _model_summary(model_profile)
     aspect_ratio = _validate_aspect_ratio(model, aspect_ratio)
-    generated = _openrouter_json(
+    generated = _maren_json(
         (
             "You are the visual-development editor for an artist-owned record label. "
             "Reconcile the artist's direction with attributed label observations; the "
@@ -245,49 +231,86 @@ def generate_concept_draft(
     }
 
 
+# Each roundtable voice is a named agent; the lens is their role on a video.
+_VIDEO_ROUNDTABLE = (
+    ("maren", "creative_director", "You own the visual grammar."),
+    ("ravi", "a_and_r", "You identify the emotional/structural arc."),
+    ("rubin", "rubin", "You protect the song's essence."),
+    ("janick", "janick", "You offer an ambitious visual reference."),
+    ("rhone", "rhone", "You check cultural specificity/authenticity."),
+    ("kallman", "kallman", "You give the immediate market-facing image."),
+    ("dez", "manager", "You define executable scope."),
+)
+
+_VIDEO_THOUGHT_TASK = (
+    "The label is planning a music video. From your own professional lens, offer one "
+    "concise, specific music-video direction. Your idea must cite a concrete piece of "
+    "the supplied track evidence and respect the artist's direction. Do not claim "
+    "consensus or artist approval. Return ONLY valid JSON: "
+    "{thought: string, evidence: string}."
+)
+
+
+async def _one_video_thought(
+    agent: str,
+    lens: str,
+    user_direction: str,
+    track_evidence: list[dict[str, str]],
+    api_key: str | None,
+) -> dict[str, str]:
+    content = await agent_complete(
+        agent,
+        (
+            f"{_VIDEO_THOUGHT_TASK}\n\n{lens}\n\n"
+            f"Artist direction: {user_direction}\n\n"
+            f"Track evidence:\n{json.dumps(track_evidence, ensure_ascii=False)}"
+        ),
+        temperature=0.75,
+        response_format_json=True,
+        timeout=120.0,
+        api_key=api_key,
+    )
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Visual roundtable thought from {agent} was not valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Visual roundtable thought from {agent} was not an object")
+    return {
+        "thought": str(parsed.get("thought") or "").strip(),
+        "evidence": str(parsed.get("evidence") or "").strip(),
+    }
+
+
 def generate_label_video_thoughts(
     user_direction: str,
     track_evidence: list[dict[str, str]],
     *,
     api_key: str | None = None,
 ) -> list[dict[str, str]]:
-    """Ask the label roundtable for attributed visual ideas grounded in track evidence."""
+    """Ask each roundtable agent for their attributed visual idea, grounded in track evidence."""
     if not track_evidence:
         raise ValueError("Track evidence is required before asking the visual roundtable")
-    generated = _openrouter_json(
-        (
-            "You are facilitating a record-label visual roundtable. Return one concise, "
-            "specific music-video direction from each named voice: maren, ravi, rubin, "
-            "janick, rhone, kallman, dez. Maren owns visual grammar; Ravi identifies the "
-            "emotional/structural arc; Rubin protects the song's essence; Janick offers an "
-            "ambitious visual reference; Rhone checks cultural specificity/authenticity; "
-            "Kallman gives the immediate market-facing image; Dez defines executable scope. "
-            "Every idea must cite a concrete piece of supplied evidence and respect the "
-            "artist direction. Return JSON {thoughts: [{source, kind: 'video_direction', "
-            "thought, evidence}]}. Do not claim consensus or artist approval."
-        ),
-        {"artist_direction": user_direction, "track_evidence": track_evidence},
-        api_key,
-    )
-    thoughts = generated.get("thoughts")
-    expected = {"maren", "ravi", "rubin", "janick", "rhone", "kallman", "dez"}
-    if not isinstance(thoughts, list):
-        raise ValueError("Visual roundtable returned no thoughts list")
-    by_source = {
-        str(item.get("source") or "").strip().casefold(): item
-        for item in thoughts
-        if isinstance(item, dict)
-    }
-    if set(by_source) != expected:
-        raise ValueError(f"Visual roundtable must return exactly {sorted(expected)}")
+
+    async def _all() -> list[dict[str, str]]:
+        return list(
+            await asyncio.gather(
+                *(
+                    _one_video_thought(agent, lens, user_direction, track_evidence, api_key)
+                    for _voice, agent, lens in _VIDEO_ROUNDTABLE
+                )
+            )
+        )
+
+    results = asyncio.run(_all())
     return [
         {
-            "source": source,
+            "source": voice,
             "kind": "video_direction",
-            "thought": str(by_source[source].get("thought") or "").strip(),
-            "evidence": str(by_source[source].get("evidence") or "").strip(),
+            "thought": thought["thought"],
+            "evidence": thought["evidence"],
         }
-        for source in ("maren", "ravi", "rubin", "janick", "rhone", "kallman", "dez")
+        for (voice, _agent, _lens), thought in zip(_VIDEO_ROUNDTABLE, results, strict=True)
     ]
 
 
@@ -310,7 +333,7 @@ def approve_and_expand(
     if not final_prompt:
         raise ValueError("The approved prompt cannot be empty")
     model = _model_summary(dict(draft.get("higgsfield_model") or {}))
-    generated = _openrouter_json(
+    generated = _maren_json(
         (
             "Turn the artist-approved music-video treatment into exactly 20 generation shots. "
             "Use the supplied Higgsfield model's actual durations, aspect ratios, media roles, "

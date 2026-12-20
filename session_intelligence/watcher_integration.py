@@ -127,7 +127,8 @@ class SessionIntelligenceEmitter:
         )
 
         # 3. Write tags to the audio file.
-        write_export_metadata(path, project_name, bpm, session_date)
+        if not payload.get("preserve_source"):
+            write_export_metadata(path, project_name, bpm, session_date)
 
         # 4. Bump the session's export count.
         if session_id is not None:
@@ -153,6 +154,7 @@ class SessionIntelligenceEmitter:
                 similarity=info.similarity_score,
                 session_date=session_date,
                 when=when,
+                local_only=True,
             )
         except Exception:
             logger.exception("Calendar event creation failed for %s", path.name)

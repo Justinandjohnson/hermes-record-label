@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import struct
 from enum import StrEnum
 from pathlib import Path
 
@@ -100,15 +101,25 @@ def _check_wav_headers(path: Path) -> str | None:
     """
     try:
         with path.open("rb") as f:
-            header = f.read(44)  # standard WAV header is 44 bytes
-        if len(header) < 44:
-            return "WAV header too short"
-        # Verify sub-chunk "fmt " exists somewhere in the header.
-        if b"fmt " not in header:
+            file_size = path.stat().st_size
+            if len(f.read(12)) < 12 or file_size < 44:
+                return "WAV header too short"
+            # Ableton exports can place a JUNK or broadcast metadata chunk
+            # before fmt. Walk RIFF sub-chunks and respect even-byte padding.
+            while f.tell() + 8 <= file_size:
+                chunk_header = f.read(8)
+                if len(chunk_header) != 8:
+                    return "WAV sub-chunk header truncated"
+                chunk_id, chunk_size = struct.unpack("<4sI", chunk_header)
+                end = f.tell() + chunk_size
+                if end > file_size:
+                    return "WAV sub-chunk extends beyond file"
+                if chunk_id == b"fmt ":
+                    return None if chunk_size >= 16 else "WAV fmt sub-chunk too short"
+                f.seek(end + chunk_size % 2)
             return "WAV missing fmt sub-chunk"
     except OSError as exc:
         return f"Cannot read WAV header: {exc}"
-    return None
 
 
 def _check_flac_headers(path: Path) -> str | None:

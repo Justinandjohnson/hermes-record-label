@@ -9,6 +9,7 @@ embeddings, and agent reviews).  It never replaces those systems with mocks.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+
+from audio_analysis.gemini_client import openrouter_multimodal
 
 from coordination.dispatcher import (
     TrackPipelineDispatcher,
@@ -84,6 +87,68 @@ def _run_vad_browser_eval(url: str) -> Check:
         return Check("hands_free_voice_turn", passed, json.dumps(report, sort_keys=True))
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         return Check("hands_free_voice_turn", False, f"{type(exc).__name__}: {exc}")
+
+
+def _audio_mime(path: Path) -> str:
+    return {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".flac": "audio/flac",
+        ".aif": "audio/aiff",
+        ".aiff": "audio/aiff",
+        ".ogg": "audio/ogg",
+    }.get(path.suffix.lower(), "audio/mpeg")
+
+
+def _judge_agent_output(
+    source: Path,
+    analysis: dict[str, Any],
+    segments: list[dict[str, Any]],
+    reviews: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Have an independent live model hear the input and grade the actual output."""
+    model = os.environ.get("OPENROUTER_JUDGE_MODEL", "google/gemini-3.1-pro-preview")
+    prompt = f"""You are the independent evaluator for an AI record label.
+Listen to the attached song, then grade the production system's persisted analysis and
+roundtable responses. Judge only what the supplied evidence supports. A generic response
+that could describe another song must score poorly.
+
+Persisted track analysis:
+{json.dumps(analysis, default=str)[:12000]}
+
+Persisted segment analysis:
+{json.dumps(segments, default=str)[:16000]}
+
+Agent roundtable output:
+{json.dumps(reviews, default=str)[:24000]}
+
+Return JSON only with this exact shape:
+{{
+  "groundedness": 1,
+  "musical_specificity": 1,
+  "actionability": 1,
+  "agent_role_fidelity": 1,
+  "discussion_coherence": 1,
+  "visual_imagination": 1,
+  "unsupported_claims": ["maximum three items, each under 20 words"],
+  "best_evidence": ["maximum three items, each under 20 words"],
+  "summary": "maximum 40 words"
+}}
+All six scores are integers from 1 (unacceptable) to 5 (excellent). Keep the
+entire JSON response under 500 words and close every string and array."""
+    raw = asyncio.run(
+        openrouter_multimodal(
+            prompt,
+            model=model,
+            data=source.read_bytes(),
+            mime_type=_audio_mime(source),
+            temperature=0.0,
+            max_tokens=3000,
+        )
+    )
+    result = json.loads(raw)
+    result["model"] = model
+    return result
 
 
 def run_action_eval(
@@ -223,6 +288,13 @@ def run_action_eval(
         if check_live_mode:
             checks.append(_run_vad_browser_eval(live_mode_url))
         if full_pipeline and track:
+            analysis_row = audit.execute(
+                "SELECT * FROM audio_analyses WHERE track_id = ? ORDER BY id DESC LIMIT 1",
+                (track_id,),
+            ).fetchone()
+            segment_rows = audit.execute(
+                "SELECT * FROM track_segments WHERE track_id = ? ORDER BY start_sec", (track_id,)
+            ).fetchall()
             stem = audit.execute(
                 "SELECT * FROM track_stems WHERE track_id = ?", (track_id,)
             ).fetchone()
@@ -306,6 +378,39 @@ def run_action_eval(
                         ),
                     ),
                 ]
+            )
+            judge_result: dict[str, Any]
+            try:
+                if not analysis_row or not segment_rows or not review_rows:
+                    raise RuntimeError("upstream pipeline produced no complete evidence to judge")
+                judge_result = _judge_agent_output(
+                    source,
+                    dict(analysis_row) if analysis_row else {},
+                    [dict(row) for row in segment_rows],
+                    [dict(row) for row in review_rows],
+                )
+                score_names = (
+                    "groundedness",
+                    "musical_specificity",
+                    "actionability",
+                    "agent_role_fidelity",
+                    "discussion_coherence",
+                    "visual_imagination",
+                )
+                scores = [int(judge_result.get(name, 0)) for name in score_names]
+                judge_passed = all(score >= 4 for score in scores)
+                judge_evidence = json.dumps(judge_result, sort_keys=True)
+            except Exception as exc:
+                judge_result = {"error": f"{type(exc).__name__}: {exc}"}
+                judge_passed = False
+                judge_evidence = judge_result["error"]
+            checks.append(
+                Check(
+                    "independent_audio_quality_judge",
+                    judge_passed,
+                    judge_evidence,
+                    kind="quality",
+                )
             )
             ordered_review = sorted(review_rows, key=lambda row: str(row["created_at"]))
             room_sequence = [row for row in ordered_review if row["intent"] == "room_discussion"]
@@ -484,6 +589,15 @@ def run_action_eval(
             if all(check.passed for check in quality_checks)
             else "needs_improvement"
         ),
+        "execution_provenance": {
+            "production_dispatcher": full_pipeline,
+            "dispatcher_class": "coordination.dispatcher.TrackPipelineDispatcher"
+            if full_pipeline
+            else None,
+            "real_source_audio": str(source),
+            "isolated_database": str(db_path),
+            "mock_substitution": False,
+        },
     }
     (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
@@ -494,7 +608,15 @@ def main() -> int:
     parser.add_argument("--audio", required=True, help="Real MP3/WAV/FLAC/AIFF/OGG file")
     parser.add_argument("--output-dir", default="eval-results", help="Persistent eval output root")
     parser.add_argument(
-        "--full-pipeline", action="store_true", help="Run live models, stems, and agents"
+        "--full-pipeline",
+        action="store_true",
+        default=True,
+        help="Run live models, stems, agents, voices, and the independent audio judge (default)",
+    )
+    parser.add_argument(
+        "--intake-only",
+        action="store_true",
+        help="Diagnostic only: skip models and quality judging; not a release eval",
     )
     parser.add_argument("--max-runtime-seconds", type=float, default=120.0)
     parser.add_argument("--max-agent-words", type=int, default=150)
@@ -513,7 +635,7 @@ def main() -> int:
     report = run_action_eval(
         args.audio,
         args.output_dir,
-        full_pipeline=args.full_pipeline,
+        full_pipeline=args.full_pipeline and not args.intake_only,
         max_runtime_seconds=args.max_runtime_seconds,
         max_agent_words=args.max_agent_words,
         max_average_agent_words=args.max_average_agent_words,

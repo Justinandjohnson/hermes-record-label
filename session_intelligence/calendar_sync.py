@@ -8,93 +8,79 @@ separate auth flow is needed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
+# OAuth is scoped to secondary calendars created by Hermes.
+from session_intelligence.calendar_auth import build_service as _build_service, calendar_connection_id, composio_connection, composio_proxy
 
-_HERMES_GOOGLE = Path.home() / ".hermes" / "google"
-_CREDENTIALS_PATH = Path(
-    os.environ.get("CREDENTIALS_PATH", str(_HERMES_GOOGLE / "credentials.json"))
-)
-_TOKEN_PATH = _CREDENTIALS_PATH.parent / "mcp-google-calendar-token.json"
-
-# Calendar to write events to ("primary" = the account's default calendar).
 CALENDAR_ID = os.environ.get("HERMES_CALENDAR_ID", "primary")
 
 
-# ── Auth ──────────────────────────────────────────────────────────────────────
-
-
-def _build_service():
-    """Return an authenticated Google Calendar service object, or None on error."""
+def upsert_event(event_id: str, event_body: dict) -> str | None:
+    """Create or replace a stable event on the connected calendar."""
+    connection = composio_connection()
+    if connection:
+        try:
+            endpoint = f"calendars/{quote(connection['calendar_id'], safe='')}/events"
+            body = {**event_body, "id": event_id}
+            code, result = composio_proxy(connection, "POST", endpoint, body)
+            if code == 409:
+                code, result = composio_proxy(connection, "PUT", endpoint + "/" + quote(event_id, safe=""), body)
+            return (result.get("htmlLink") or result.get("id")) if 200 <= code < 300 else None
+        except Exception:
+            logger.warning("Composio calendar event sync failed")
+            return None
+    service = _build_service()
+    calendar_id = calendar_connection_id()
+    if not service or not calendar_id:
+        return None
+    from googleapiclient.errors import HttpError
+    body = {**event_body, "id": event_id}
     try:
-        from google.oauth2.credentials import Credentials
-        from google.auth.transport.requests import Request
-        from googleapiclient.discovery import build
-    except ImportError:
-        logger.warning(
-            "google-api-python-client not installed; install it with: "
-            "uv pip install google-api-python-client google-auth"
-        )
-        return None
-
-    if not _TOKEN_PATH.exists():
-        logger.warning(
-            "Google Calendar token not found at %s. "
-            "Run setup_mcp.sh or start mcp-google-calendar once to authenticate.",
-            _TOKEN_PATH,
-        )
-        return None
-
-    if not _CREDENTIALS_PATH.exists():
-        logger.warning("credentials.json not found at %s", _CREDENTIALS_PATH)
-        return None
-
-    try:
-        with open(_CREDENTIALS_PATH) as f:
-            creds_data = json.load(f)
-        installed = creds_data.get("installed", creds_data.get("web", {}))
-        client_id = installed["client_id"]
-        client_secret = installed["client_secret"]
-
-        with open(_TOKEN_PATH) as f:
-            token_data = json.load(f)
-
-        token_scopes = str(
-            token_data.get("scope") or "https://www.googleapis.com/auth/calendar.events"
-        ).split()
-
-        creds = Credentials(
-            token=token_data.get("access_token"),
-            refresh_token=token_data.get("refresh_token"),
-            token_uri="https://oauth2.googleapis.com/token",
-            client_id=client_id,
-            client_secret=client_secret,
-            scopes=token_scopes,
-        )
-
-        # Refresh if expired.
-        if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-            # Persist refreshed token so mcp-google-calendar can use it too.
-            token_data.update({
-                "access_token": creds.token,
-                "expiry_date": int(creds.expiry.timestamp() * 1000) if creds.expiry else None,
-            })
-            with open(_TOKEN_PATH, "w") as f:
-                json.dump(token_data, f, indent=2)
-
-        return build("calendar", "v3", credentials=creds, cache_discovery=False)
-
+        try:
+            result = service.events().insert(calendarId=calendar_id, body=body).execute()
+        except HttpError as exc:
+            if exc.resp.status != 409:
+                raise
+            result = service.events().update(calendarId=calendar_id, eventId=event_id, body=body).execute()
+        return result.get("htmlLink") or result.get("id")
     except Exception:
-        logger.exception("Failed to build Google Calendar service")
+        logger.warning("Google Calendar event sync failed")
         return None
+
+
+def delete_event(event_id: str) -> bool:
+    """Remove an event from the selected calendar; already removed is success."""
+    connection = composio_connection()
+    if connection:
+        try:
+            endpoint = f"calendars/{quote(connection['calendar_id'], safe='')}/events/{quote(event_id, safe='')}"
+            code, _ = composio_proxy(connection, "DELETE", endpoint)
+            return 200 <= code < 300 or code in {404, 410}
+        except Exception:
+            logger.warning("Composio calendar event removal failed")
+            return False
+    service = _build_service()
+    calendar_id = calendar_connection_id()
+    if not service or not calendar_id:
+        return False
+    from googleapiclient.errors import HttpError
+    try:
+        service.events().delete(calendarId=calendar_id, eventId=event_id).execute()
+        return True
+    except HttpError as exc:
+        return exc.resp.status in {404, 410}
+    except Exception:
+        logger.warning("Google Calendar event removal failed")
+        return False
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -110,23 +96,20 @@ def create_export_event(
     similarity: float | None = None,
     session_date: str | None = None,
     when: datetime | None = None,
+    local_only: bool = False,
 ) -> str | None:
     """Create a Google Calendar event marking an audio export.
 
     Returns the created event's HTML link, or None if creation failed.
     """
-    service = _build_service()
-    if service is None:
-        return None
-
     now = when or datetime.now(tz=timezone.utc)
     # Calendar API wants RFC3339 strings with timezone.
     # Ensure the datetime is timezone-aware (UTC fallback).
     if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+        now = now.astimezone()
+    now = now.astimezone(timezone.utc)
     start_iso = now.isoformat()
     # Events need a non-zero duration; use 15 minutes for an export marker.
-    from datetime import timedelta
     end_iso = (now + timedelta(minutes=15)).isoformat()
 
     file_name = Path(file_path).name
@@ -138,8 +121,7 @@ def create_export_event(
     description = (
         f"File: {file_name}\n"
         f"{bpm_str}{change_str}{sim_str}\n"
-        f"Session date: {session_date or now.strftime('%Y-%m-%d')}\n"
-        f"Full path: {file_path}"
+        f"Session date: {session_date or now.strftime('%Y-%m-%d')}"
     )
 
     event_body = {
@@ -154,15 +136,40 @@ def create_export_event(
         },
     }
 
-    try:
-        created = (
-            service.events()
-            .insert(calendarId=CALENDAR_ID, body=event_body)
-            .execute()
-        )
-        link = created.get("htmlLink", "")
-        logger.info("Calendar event created: %s", link)
-        return link
-    except Exception:
-        logger.exception("Failed to create Google Calendar event for %s", file_name)
-        return None
+    local = _write_ical(event_body, file_path, version, now)
+    if local_only:
+        return local
+    event_id = hashlib.sha256(f"{Path(file_path).resolve()}:{version}".encode()).hexdigest()
+    return upsert_event(event_id, event_body) or local
+
+
+def _write_ical(event: dict, file_path: str | Path, version: int, now: datetime) -> str:
+    """Persist an importable event even when calendar credentials are unavailable."""
+    directory = Path(os.environ.get("AI_RECORD_LABEL_DATA", str(Path.home() / ".ai-record-label"))) / "calendar"
+    directory.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(f"{Path(file_path).resolve()}:{version}".encode()).hexdigest()
+    target = directory / f"{digest}.ics"
+    def escape(value: str) -> str:
+        return value.replace("\\", "\\\\").replace("\n", "\\n").replace(";", "\\;").replace(",", "\\,")
+    def date(value: datetime) -> str:
+        return value.strftime("%Y%m%dT%H%M%SZ")
+    if not target.exists():
+        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Hermes Record Label//Exports//EN",
+                 "BEGIN:VEVENT", f"UID:{digest}@hermes-record-label", f"DTSTAMP:{date(now)}",
+                 f"DTSTART:{date(now)}", f"DTEND:{date(now + timedelta(minutes=15))}",
+                 f"SUMMARY:{escape(event['summary'])}", f"DESCRIPTION:{escape(event['description'])}",
+                 "END:VEVENT", "END:VCALENDAR", ""]
+        temporary = target.with_suffix(".tmp")
+        temporary.write_bytes("\r\n".join(lines).encode("utf-8"))
+        temporary.replace(target)
+        logger.info("Calendar event saved locally: %s", target)
+    return target.resolve().as_uri()
+
+
+def authorize_google_calendar() -> None:
+    from session_intelligence.calendar_auth import authorize_google_calendar
+    authorize_google_calendar()
+
+
+if __name__ == "__main__":
+    authorize_google_calendar()

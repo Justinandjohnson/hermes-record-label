@@ -18,6 +18,7 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
@@ -45,16 +46,23 @@ from audio_analysis.segment_analyzer import (
 )
 from stem_separation.separator import STEM_NAMES, StemSeparatorError, separate_stems
 
-from coordination.intent_parser import IntentParser, IntentType
+from coordination.agent_llm import (
+    AgentLLMError,
+    agent_api_key as _agent_api_key,
+    agent_chat_url as _agent_chat_url,
+    agent_model as _agent_model,
+)
+from coordination.intent_parser import IntentType, classify_artist_intent
+from coordination.verdict_synthesizer import VerdictSynthesisError, get_active_verdict, synthesize_verdict
 
 logger = logging.getLogger(__name__)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_AGENT_MODEL = "qwen/qwen3.8-27b"
 AGENT_SOUL_PATHS = {
     "a_and_r": REPO_ROOT / "agents" / "a_and_r" / "SOUL.md",
+    "bandcamp": REPO_ROOT / "agents" / "bandcamp" / "SOUL.md",
     "kallman": REPO_ROOT / "agents" / "kallman" / "SOUL.md",
     "janick": REPO_ROOT / "agents" / "janick" / "SOUL.md",
     "rhone": REPO_ROOT / "agents" / "rhone" / "SOUL.md",
@@ -102,6 +110,7 @@ AGENT_DISPLAY_NAMES = {
     "rubin": "Rick Rubin",
     "creative_director": "Maren",
     "manager": "Dez Montoya",
+    "bandcamp": "Sable Chen",
 }
 AGENT_LENSES = {
     "kallman": "commercial conviction - does this declare itself instantly, is it a hit, would he run it back",
@@ -109,6 +118,7 @@ AGENT_LENSES = {
     "janick": "artist identity and world-building - eras, catalog through-lines, what body of work this starts",
     "rhone": "culture and audience - where it comes from, who claims it first, authenticity vs engineered crossover",
     "rubin": "the essence - the one true thing the song says, what to strip away, what must stay untouched",
+    "bandcamp": "release readiness and distribution requirements",
     "creative_director": "the visual world - palette, light, scene, texture, camera motion translated from the music",
     "manager": "decisions and logistics only - gates, owners, next moves; closes rounds when a decision is needed, never chats",
 }
@@ -132,6 +142,7 @@ AGENT_ADDRESS_ALIASES = {
     "rubin": ("rubin", "rick"),
 }
 AGENT_TASKS = {
+    "bandcamp": "Assess release readiness and identify a single concrete distribution requirement. Do not initiate publication.",
     "a_and_r": (
         "You are writing Ravi's real first-pass A&R note after listening to the track. "
         "Be concrete, musical, and useful. Use timestamps only when the supplied analysis supports them. "
@@ -925,7 +936,7 @@ async def _generate_agent_message_async(
     async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
         for attempt in range(2):
             response = await client.post(
-                OPENROUTER_CHAT_URL,
+                _agent_chat_url(),
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
@@ -990,12 +1001,6 @@ def _sanitize_feedback_timestamp(raw: Any, track_duration: float | None) -> floa
     return round(value, 3)
 
 
-def _agent_model() -> str:
-    return (
-        os.environ.get("OPENROUTER_AGENT_MODEL", DEFAULT_AGENT_MODEL).strip() or DEFAULT_AGENT_MODEL
-    )
-
-
 async def _generate_agent_message_bundle_async(
     *,
     agents: list[str],
@@ -1027,7 +1032,7 @@ def _generate_agent_message_bundle(
     prompt_context: str,
     task_overrides: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    api_key = _openrouter_key(os.environ.get("OPENROUTER_API_KEY"))
+    api_key = _agent_api_key()
     return asyncio.run(
         _generate_agent_message_bundle_async(
             agents=agents,
@@ -1152,7 +1157,7 @@ async def _select_next_speaker_async(
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
             response = await client.post(
-                OPENROUTER_CHAT_URL,
+                _agent_chat_url(),
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
@@ -1208,10 +1213,12 @@ async def _run_roundtable_round_async(
     remaining = [agent for agent in candidate_agents if agent in AGENT_LENSES]
     transcript: list[tuple[str, str]] = []
     results: list[dict[str, Any]] = []
+    independent_listens = stage_label == "new_track_first_listen"
     for turn in range(max_turns):
         if not remaining:
             break
-        pick = await _select_next_speaker_async(
+        # First reads are independent and use a fixed roster; moderation begins in act two.
+        pick = remaining[0] if independent_listens else await _select_next_speaker_async(
             remaining=remaining,
             transcript=transcript,
             trigger_text=trigger_text,
@@ -1239,7 +1246,15 @@ async def _run_roundtable_round_async(
             agent = pick
 
         task_override: str | None = None
-        if force_summary and transcript:
+        if independent_listens:
+            task_override = (
+                f"{AGENT_TASKS.get(agent, '')} Give an independent first listen from your lane. "
+                "Identify a concrete strength, the most consequential weakness or uncertainty, "
+                "and an actionable improvement or reason to preserve it. Ground observations "
+                "in the supplied audio evidence, cite a timestamp when supported, and distinguish "
+                "what you actually know from what requires another listen. Avoid inventing details."
+            )
+        elif force_summary and transcript:
             room_lines = "\n".join(
                 f"- {AGENT_DISPLAY_NAMES.get(a, a)}: {m}" for a, m in transcript
             )
@@ -1260,7 +1275,7 @@ async def _run_roundtable_round_async(
             ).strip()
         message, timestamp_sec = await _generate_agent_message_async(
             agent=agent,
-            prompt_context=_round_context(prompt_context, trigger_text, transcript),
+            prompt_context=_round_context(prompt_context, trigger_text, [] if independent_listens else [*prior_takes, *transcript]),
             model=model,
             api_key=api_key,
             task_override=task_override,
@@ -1270,9 +1285,11 @@ async def _run_roundtable_round_async(
         if agent in remaining:
             remaining.remove(agent)
         if not message.strip():
+            if require_all_agents:
+                raise AgentVoiceError(f"Required agent {agent} returned no observation")
             continue  # this voice chose to sit the round out
         full_transcript = [*prior_takes, *transcript]
-        if not force_summary and _take_is_echo(
+        if not independent_listens and not force_summary and _take_is_echo(
             message, [prior_message for _, prior_message in full_transcript]
         ):
             counters = ", ".join(
@@ -1280,7 +1297,7 @@ async def _run_roundtable_round_async(
             ) or "the room"
             retry_message, retry_timestamp = await _generate_agent_message_async(
                 agent=agent,
-                prompt_context=_round_context(prompt_context, trigger_text, transcript),
+                prompt_context=_round_context(prompt_context, trigger_text, [] if independent_listens else [*prior_takes, *transcript]),
                 model=model,
                 api_key=api_key,
                 audience=audience,
@@ -1307,6 +1324,8 @@ async def _run_roundtable_round_async(
         results.append({"agent": agent, "message": message, "feedback_id": feedback_id})
         if force_summary:
             break  # Dez closed the round; nobody speaks after the decision
+    if require_all_agents and {r["agent"] for r in results} != set(candidate_agents):
+        raise AgentVoiceError("Required review roster did not complete")
     return results
 
 
@@ -1346,6 +1365,13 @@ def _run_roundtable_round(
     """Run one moderated roundtable round: sequential selector-driven turns,
     each take persisted as it lands so voices play back in conversation order."""
 
+    from audio_analysis.tts import voice_provider_configured
+
+    data_dir = Path(db_path).parent
+    prewarm_enabled = voice_provider_configured(data_dir)
+    if not prewarm_enabled:
+        logger.debug("Optional voice prewarm skipped: provider credentials are not configured")
+
     def persist_take(agent: str, message: str, timestamp_sec: float | None = None) -> int | None:
         intent = (intents or {}).get(agent, default_intent)
         with _db_conn(db_path) as conn, conn:
@@ -1360,14 +1386,14 @@ def _run_roundtable_round(
                 intent=intent,
                 timestamp_sec=timestamp_sec,
             )
-        if feedback_id is not None:
+        if feedback_id is not None and prewarm_enabled:
             tts_executor.submit(
-                _prewarm_take_voice, Path(db_path).parent, feedback_id, agent, message
+                _prewarm_take_voice, data_dir, feedback_id, agent, message
             )
         return feedback_id
 
     track_duration = _track_duration_sec(db_path, track_id)
-    api_key = _openrouter_key(os.environ.get("OPENROUTER_API_KEY"))
+    api_key = _agent_api_key()
     tts_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tts-prewarm")
     try:
         return asyncio.run(
@@ -1867,7 +1893,9 @@ def run_intake_rounds(
                 "out between yourselves - agree, push back by name, defend your point. Pull in "
                 "Maren when the visuals or the identity need the creative eye, and the release "
                 "desk (bandcamp) when release, distribution, or storefront matters come up. If a "
-                "point needs the artist's own input, turn and ask them directly."
+                "point needs the artist's own input, turn and ask them directly. Prioritize unresolved "
+                "disagreement and compare arrangement, production, performance, identity and release readiness. "
+                "Name the tradeoff, evidence and practical change rather than repeating an independent take."
             ),
             stage_label="new_track_room_session",
             candidate_agents=MUSIC_EXECS + ["creative_director", "bandcamp"],
@@ -1900,6 +1928,7 @@ def run_intake_rounds(
             require_all_agents=True,
             default_intent="review_round_summary",
             intents=ROUND_TABLE_INTENTS,
+            prior_takes=tuple((r["agent"], r["message"]) for r in [*act_one, *act_two]),
         )
         if timings_ms is not None:
             timings_ms["intake_close"] = round((perf_counter() - stage_started) * 1000, 1)
@@ -2100,6 +2129,17 @@ def _artist_clarification_message() -> str:
     return "I need a clean yes or no on this version: approve it, or tell me you are revising."
 
 
+def _timeout_release_date_pending_message() -> str:
+    return (
+        "The cover is locked and the song is approved — the release date is the only "
+        "open gate. Tell me the date you want to drop it and I will put the schedule on the board."
+    )
+
+
+def _release_date_ask_message() -> str:
+    return "I am ready to lock the schedule. Give me the release date and I will put it on the board."
+
+
 class TrackPipelineDispatcher:
     """Process release-pipeline events against the SQLite database."""
 
@@ -2115,6 +2155,10 @@ class TrackPipelineDispatcher:
             return self.process_new_track(payload)
         if event in {"track_approved", "artist_approves"}:
             return self.process_track_approved(payload, event=event)
+        if event == "artwork_submitted":
+            return self.process_artwork_submitted(payload)
+        if event == "release_date_set":
+            return self.process_release_date_set(payload)
         if event == "artist_message_inbound":
             return self.process_artist_message(payload)
         if event == "agent_debate_requested":
@@ -2134,6 +2178,8 @@ class TrackPipelineDispatcher:
             return self.process_timeout_feedback_stale(payload)
         if event == "timeout_art_overdue":
             return self.process_timeout_art_overdue(payload)
+        if event == "timeout_release_date_pending":
+            return self.process_timeout_release_date_pending(payload)
         if event == "timeout_release_date_missed":
             return self.process_timeout_release_date_missed(payload)
         if event == "catalog_memory_refresh":
@@ -2352,22 +2398,9 @@ class TrackPipelineDispatcher:
     def _classify_artist_intent(
         self, message: str, context: str
     ) -> tuple[IntentType, float, dict[str, Any], str]:
-        api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if not api_key:
+        if not os.environ.get("OPENROUTER_API_KEY", "").strip():
             raise PipelineError("OPENROUTER_API_KEY is required for artist intent parsing")
-        parser = IntentParser(openrouter_api_key=api_key)
-
-        # classify() and close() must share one event loop — the client's
-        # connections are bound to whichever loop opened them, so a second
-        # asyncio.run() call (a fresh loop) cannot close them and raises
-        # "RuntimeError: Event loop is closed".
-        async def _classify_and_close():
-            try:
-                return await parser.classify(message, context=context)
-            finally:
-                await parser.close()
-
-        intent = asyncio.run(_classify_and_close())
+        intent = asyncio.run(classify_artist_intent(message, context=context))
         return intent.intent_type, intent.confidence, intent.extracted_data, intent.reasoning
 
     def process_new_track(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -2377,7 +2410,7 @@ class TrackPipelineDispatcher:
             track = self._resolve_track(conn, payload)
             track_id = int(track["id"])
             state = str(track["state"]).upper()
-            if state in {"VAULT", "RELEASED"}:
+            if state not in {"DRAFT", "IN_REVIEW"}:
                 return {
                     "event": "new_track_detected",
                     "handled": False,
@@ -2501,7 +2534,11 @@ class TrackPipelineDispatcher:
                         analysis=analysis,
                         timings_ms=timings_ms,
                     )
-                except PipelineError as exc:
+                    if _table_exists(conn, "roundtable_verdicts"):
+                        if get_active_verdict(self.db_path, track_id) is None:
+                            asyncio.run(synthesize_verdict(self.db_path, track_id))
+                        post_analysis_actions.append("synthesize_verdict")
+                except (PipelineError, VerdictSynthesisError, AgentLLMError, httpx.HTTPError) as exc:
                     timings_ms["dispatcher_total"] = round(
                         (perf_counter() - pipeline_started) * 1000, 1
                     )
@@ -2530,6 +2567,7 @@ class TrackPipelineDispatcher:
                     }
 
             with conn:
+                conn.execute("DELETE FROM feedback WHERE track_id = ? AND intent = 'pipeline_error'", (track_id,))
                 if current_state == "IN_REVIEW":
                     _transition(
                         conn,
@@ -2633,6 +2671,198 @@ class TrackPipelineDispatcher:
                 "state": state,
             }
 
+    def process_artwork_submitted(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with _db_conn(self.db_path) as conn, conn:
+            track = self._resolve_track(conn, payload)
+            track_id = int(track["id"])
+            state = str(track["state"]).upper()
+            if state not in {"ART_NEEDED", "ART_SUBMITTED"}:
+                return {
+                    "event": "artwork_submitted",
+                    "handled": False,
+                    "track_id": track_id,
+                    "state": state,
+                }
+
+            picked = conn.execute(
+                """SELECT id, variant_axis, rationale, image_url
+                     FROM artwork_generations
+                    WHERE track_id = ? AND picked = 1
+                    ORDER BY id DESC LIMIT 1""",
+                (track_id,),
+            ).fetchone()
+            if picked is None:
+                raise PipelineError(f"No picked artwork generation for track {track_id}")
+
+            project_id = self._project_id_for_track(conn, track)
+            analysis = _latest_analysis(conn, track_id)
+            prompt_context = _track_prompt_context(
+                conn,
+                track=track,
+                project_id=project_id,
+                analysis=analysis,
+                stage="artwork_picked",
+            )
+        try:
+            generated = _generate_agent_message_bundle(
+                agents=["creative_director", "manager"],
+                prompt_context=prompt_context,
+                task_overrides={
+                    "creative_director": (
+                        "You are writing Maren's note confirming the cover. "
+                        f"The artist just picked your '{picked['variant_axis']}'-axis variant as the final cover "
+                        f"(your rationale for it: {picked['rationale'] or 'not recorded'}). "
+                        "Confirm the pick is locked in as the cover, say one short sentence about why this one "
+                        "is the one for the record, and state what happens next. "
+                        "2-3 short sentences, direct and human."
+                    ),
+                    "manager": (
+                        "You are writing Dez's handoff after the cover is locked. "
+                        "State plainly that the artwork gate is closed and what the artist needs to do next "
+                        "to get to a release. Do not invent dates or deadlines. "
+                        "2-3 short sentences, direct and human."
+                    ),
+                },
+            )
+        except (AgentVoiceError, httpx.HTTPError) as exc:
+            raise PipelineError(f"Artwork-pick voice generation failed: {exc}") from exc
+
+        with _db_conn(self.db_path) as conn, conn:
+            if state == "ART_NEEDED":
+                _transition(
+                    conn,
+                    track_id=track_id,
+                    from_state="ART_NEEDED",
+                    to_state="ART_SUBMITTED",
+                    changed_by=str(payload.get("agent") or "artist"),
+                    reason="Artist picked cover variant",
+                )
+            _transition(
+                conn,
+                track_id=track_id,
+                from_state="ART_SUBMITTED",
+                to_state="ART_APPROVED",
+                changed_by="creative_director",
+                reason="Creative Director confirmed the artist's cover pick",
+            )
+            _insert_feedback(
+                conn,
+                track_id=track_id,
+                project_id=project_id,
+                agent="creative_director",
+                intent="artwork_submitted",
+                message=generated["creative_director"],
+            )
+            _insert_feedback(
+                conn,
+                track_id=track_id,
+                project_id=project_id,
+                agent="manager",
+                intent="art_approved_notification",
+                message=generated["manager"],
+            )
+
+        return {
+            "event": "artwork_submitted",
+            "handled": True,
+            "track_id": track_id,
+            "state": "ART_APPROVED",
+            "generation_id": int(picked["id"]),
+        }
+
+    def process_release_date_set(self, payload: dict[str, Any]) -> dict[str, Any]:
+        release_date = str(payload.get("release_date") or "").strip()
+        try:
+            date.fromisoformat(release_date)
+        except ValueError:
+            raise PipelineError(
+                f"release_date must be a valid YYYY-MM-DD date, got {release_date!r}"
+            )
+
+        with _db_conn(self.db_path) as conn, conn:
+            track = self._resolve_track(conn, payload)
+            track_id = int(track["id"])
+            state = str(track["state"]).upper()
+            if state not in {"ART_APPROVED", "RELEASE_READY"}:
+                raise PipelineError(
+                    f"Cannot set a release date in state {state} "
+                    "(track must be artwork-approved first)"
+                )
+
+            project_id = self._project_id_for_track(conn, track)
+            conn.execute(
+                "UPDATE projects SET target_release_date = ? WHERE id = ?",
+                (release_date, project_id),
+            )
+            analysis = _latest_analysis(conn, track_id)
+            prompt_context = _track_prompt_context(
+                conn,
+                track=track,
+                project_id=project_id,
+                analysis=analysis,
+                stage="release_date_set",
+            )
+        try:
+            generated = _generate_agent_message_bundle(
+                agents=["manager", "bandcamp"],
+                prompt_context=prompt_context,
+                task_overrides={
+                    "manager": (
+                        "You are writing Dez's release-date confirmation. "
+                        f"The artist just set the release date for this approved record: {release_date}. "
+                        "Confirm the date is locked, state the rollout order "
+                        "(preflight and metadata checks first, Bandcamp upload as a draft about a week out, "
+                        "then the release), and what you need from the artist next if anything. "
+                        "Do not invent dates or deadlines beyond the one given. "
+                        "2-3 short sentences, direct and human."
+                    ),
+                    "bandcamp": (
+                        "You are writing Sable's preflight confirmation for the release desk. "
+                        f"The release date for this record is {release_date}. "
+                        "State that preflight and metadata validation run about two weeks before the date "
+                        "and the Bandcamp upload lands a week out, and that you will flag anything "
+                        "that blocks the window. 2-3 short sentences, direct and human."
+                    ),
+                },
+            )
+        except (AgentVoiceError, httpx.HTTPError) as exc:
+            raise PipelineError(f"Release-date voice generation failed: {exc}") from exc
+
+        with _db_conn(self.db_path) as conn, conn:
+            if state == "ART_APPROVED":
+                _transition(
+                    conn,
+                    track_id=track_id,
+                    from_state="ART_APPROVED",
+                    to_state="RELEASE_READY",
+                    changed_by="manager",
+                    reason=f"Release date set: {release_date}",
+                )
+            _insert_feedback(
+                conn,
+                track_id=track_id,
+                project_id=project_id,
+                agent="manager",
+                intent="release_date_set",
+                message=generated["manager"],
+            )
+            _insert_feedback(
+                conn,
+                track_id=track_id,
+                project_id=project_id,
+                agent="bandcamp",
+                intent="release_date_confirmed",
+                message=generated["bandcamp"],
+            )
+
+        return {
+            "event": "release_date_set",
+            "handled": True,
+            "track_id": track_id,
+            "state": "RELEASE_READY" if state == "ART_APPROVED" else state,
+            "release_date": release_date,
+        }
+
     def process_artist_message(self, payload: dict[str, Any]) -> dict[str, Any]:
         with _db_conn(self.db_path) as conn:
             track_id = payload.get("track_id")
@@ -2666,6 +2896,36 @@ class TrackPipelineDispatcher:
 
         if intent_type == IntentType.APPROVE:
             result = self.process_track_approved(payload, event="artist_approves")
+            result["intent"] = intent_type.value
+            result["confidence"] = confidence
+            result["reasoning"] = reasoning
+            result["feedback_id"] = feedback_id
+            return result
+
+        if intent_type == IntentType.RELEASE_DATE:
+            release_date = str(extracted_data.get("date") or "").strip()
+            if not release_date:
+                with _db_conn(self.db_path) as conn, conn:
+                    _submit_pending_message(
+                        conn,
+                        track_id=int(track["id"]),
+                        agent="manager",
+                        draft=_release_date_ask_message(),
+                        context="release_date_requested",
+                    )
+                return {
+                    "event": "artist_message_inbound",
+                    "handled": True,
+                    "track_id": int(track["id"]),
+                    "feedback_id": feedback_id,
+                    "intent": intent_type.value,
+                    "confidence": confidence,
+                    "reasoning": reasoning,
+                    "response_ids": [],
+                }
+            result = self.process_release_date_set(
+                {"track_id": int(track["id"]), "release_date": release_date}
+            )
             result["intent"] = intent_type.value
             result["confidence"] = confidence
             result["reasoning"] = reasoning
@@ -2994,6 +3254,23 @@ class TrackPipelineDispatcher:
             )
         return {"event": "timeout_art_overdue", "handled": True, "track_id": int(track["id"])}
 
+    def process_timeout_release_date_pending(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with _db_conn(self.db_path) as conn, conn:
+            track = self._resolve_track(conn, payload)
+            _submit_pending_message(
+                conn,
+                track_id=int(track["id"]),
+                agent="manager",
+                draft=_timeout_release_date_pending_message(),
+                context="timeout_release_date_pending",
+                priority="normal",
+            )
+        return {
+            "event": "timeout_release_date_pending",
+            "handled": True,
+            "track_id": int(track["id"]),
+        }
+
     def process_timeout_release_date_missed(self, payload: dict[str, Any]) -> dict[str, Any]:
         with _db_conn(self.db_path) as conn, conn:
             track = self._resolve_track(conn, payload)
@@ -3057,7 +3334,6 @@ class TrackPipelineDispatcher:
             }
 
         anchor_track_id = int(rows[-1]["track_id"])
-        model = os.environ.get("OPENROUTER_AUDIO_MODEL", DEFAULT_OPENROUTER_MODEL)
 
         try:
             loop = asyncio.get_running_loop()
@@ -3068,11 +3344,11 @@ class TrackPipelineDispatcher:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 entries_updated = pool.submit(
                     asyncio.run,
-                    refresh_catalog_memory(self.db_path, anchor_track_id, model=model),
+                    refresh_catalog_memory(self.db_path, anchor_track_id),
                 ).result()
         else:
             entries_updated = asyncio.run(
-                refresh_catalog_memory(self.db_path, anchor_track_id, model=model)
+                refresh_catalog_memory(self.db_path, anchor_track_id)
             )
 
         logger.info(

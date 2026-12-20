@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _yaml_model(tools_yaml: Path) -> str:
     """Extract the `model:` value from an agent's tools.yaml."""
-    m = re.search(r"^\s*model:\s*([^\s#]+)", tools_yaml.read_text(), re.MULTILINE)
+    m = re.search(r"^\s*model:\s*([^\s#]+)", tools_yaml.read_text(encoding="utf-8"), re.MULTILINE)
     if not m:
         raise SystemExit(f"No model: line found in {tools_yaml}")
     return m.group(1)
@@ -27,12 +27,12 @@ def _yaml_model(tools_yaml: Path) -> str:
 
 def _soul_identity(soul_md: Path) -> str:
     """First heading of SOUL.md, e.g. '# Ravi Kendrick — A&R'."""
-    first = soul_md.read_text().splitlines()[0]
+    first = soul_md.read_text(encoding="utf-8").splitlines()[0]
     return first.lstrip("# ").strip()
 
 
 def _source_constant(rel_path: str, pattern: str) -> str:
-    m = re.search(pattern, (ROOT / rel_path).read_text())
+    m = re.search(pattern, (ROOT / rel_path).read_text(encoding="utf-8"))
     if not m:
         raise SystemExit(f"Pattern {pattern!r} not found in {rel_path}")
     return m.group(1)
@@ -53,15 +53,16 @@ def rows() -> list[tuple[str, str, str]]:
         "audio_analysis/gemini_client.py", r'DEFAULT_OPENROUTER_MODEL = "([^"]+)"'
     )
     agent_default = _source_constant(
-        "coordination/dispatcher.py", r'DEFAULT_AGENT_MODEL = "([^"]+)"'
+        "coordination/agent_llm.py", r'AGENT_MODEL = "([^"]+)"'
     )
+    agent_live = os.environ.get("OPENROUTER_AGENT_MODEL", agent_default)
     out += [
-        ("Pipeline", "Agent chat runtime (dispatcher)",
-         os.environ.get("OPENROUTER_AGENT_MODEL", agent_default)),
-        ("Pipeline", "Artist intent parsing (SMS)",
-         _source_constant("coordination/intent_parser.py", r'model: str = "([^"]+)"')),
-        ("Pipeline", "Roundtable verdict synthesis",
-         _source_constant("coordination/verdict_synthesizer.py", r'VERDICT_MODEL = "([^"]+)"')),
+        ("Pipeline", "Agent chat runtime (dispatcher)", agent_live),
+        ("Pipeline", "Artist intent parsing (SMS) — Dez", agent_live),
+        ("Pipeline", "Roundtable verdict synthesis — Dez", agent_live),
+        ("Pipeline", "Cover brief + variant prompts — Maren", agent_live),
+        ("Pipeline", "Music video treatments/roundtable/shots — Maren + staff", agent_live),
+        ("Pipeline", "Catalog memory pattern detection — Ravi", agent_live),
         ("Pipeline", "Audio analysis (full mix)",
          os.environ.get("OPENROUTER_AUDIO_MODEL", audio_default)),
         ("Pipeline", "Lyrics extraction (vocal stem)",
@@ -74,6 +75,8 @@ def rows() -> list[tuple[str, str, str]]:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     table = rows()
     who_width = max(len(who) for _, who, _ in table)
     current = ""

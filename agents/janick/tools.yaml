@@ -8,7 +8,7 @@ role: "Vision Gatekeeper"
 
 llm:
   provider: openrouter
-  model: anthropic/claude-sonnet-4.6
+  model: qwen/qwen3.8-27b
   temperature: 0.65
   max_tokens: 512   # Janick is concise and asks single questions
 

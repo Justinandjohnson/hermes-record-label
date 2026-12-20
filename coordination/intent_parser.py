@@ -1,8 +1,8 @@
-"""Classify artist SMS intent via Claude on OpenRouter.
+"""Classify artist SMS intent — Dez reads the message (manager agent).
 
 Parses inbound artist messages to determine intent (approve, reject, revise,
 delay, question, casual) with a confidence threshold.  Below 0.8 confidence
-the parser returns ``needs_clarification``.
+the result is ``needs_clarification``.
 """
 
 from __future__ import annotations
@@ -10,10 +10,13 @@ from __future__ import annotations
 import enum
 import json
 import logging
+from datetime import date
 from typing import Any
 
 import httpx
 from pydantic import BaseModel, Field
+
+from coordination.agent_llm import AgentLLMError, agent_complete
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +30,7 @@ class IntentType(str, enum.Enum):
     REJECT = "reject"
     REVISE = "revise"
     DELAY = "delay"
+    RELEASE_DATE = "release_date"
     QUESTION = "question"
     CASUAL = "casual"
     NEEDS_CLARIFICATION = "needs_clarification"
@@ -49,7 +53,7 @@ class Intent(BaseModel):
 # Classification prompt
 # ---------------------------------------------------------------------------
 
-_SYSTEM_PROMPT = """\
+_CLASSIFICATION_INSTRUCTIONS = """\
 You are classifying an artist's SMS message in the context of a record label \
 release pipeline.  The artist is responding to feedback about their track.
 
@@ -58,19 +62,22 @@ Classify the message into exactly one intent:
 - reject: Artist wants to scrap / abandon / start over entirely
 - revise: Artist wants to make changes / needs work / will fix it
 - delay: Artist wants more time / push back timeline / give me until [date]
+- release_date: Artist sets or confirms the release / drop date for the track
 - question: Artist is asking a question about feedback or process
 - casual: Greeting, thank you, or unrelated chatter
 
 Return ONLY valid JSON with this exact schema:
 {
-  "intent_type": "approve|reject|revise|delay|question|casual",
+  "intent_type": "approve|reject|revise|delay|release_date|question|casual",
   "confidence": 0.0-1.0,
   "extracted_data": {},
   "reasoning": "brief explanation"
 }
 
 For "delay" intent, include {"date": "YYYY-MM-DD"} in extracted_data if a date \
-is mentioned.  For "revise" intent, include {"focus_areas": [...]} if the artist \
+is mentioned.  For "release_date" intent, ALWAYS include {"date": "YYYY-MM-DD"} \
+in extracted_data using today's date's year when the artist does not name one. \
+For "revise" intent, include {"focus_areas": [...]} if the artist \
 mentions specific things to fix.
 
 Examples:
@@ -78,6 +85,7 @@ Examples:
 - "this is fire let's go" → approve (0.92)
 - "needs work on the chorus" → revise (0.90), focus_areas: ["chorus"]
 - "give me till friday" → delay (0.88)
+- "let's drop it august 30" → release_date (0.92), date filled with current year
 - "what did you mean about the bridge?" → question (0.93)
 - "hey what's up" → casual (0.95)
 - "hmm" → needs lower confidence, likely needs_clarification
@@ -87,144 +95,88 @@ CONFIDENCE_THRESHOLD = 0.8
 
 
 # ---------------------------------------------------------------------------
-# Parser
+# Classification
 # ---------------------------------------------------------------------------
 
-class IntentParser:
-    """Async intent classifier using Claude via OpenRouter."""
 
-    def __init__(
-        self,
-        openrouter_api_key: str,
-        model: str = "anthropic/claude-sonnet-5",
-        base_url: str = "https://openrouter.ai/api/v1",
-        confidence_threshold: float = CONFIDENCE_THRESHOLD,
-    ) -> None:
-        self._api_key = openrouter_api_key
-        self._model = model
-        self._base_url = base_url
-        self._confidence_threshold = confidence_threshold
-        self._client: httpx.AsyncClient | None = None
+def _clarify(message: str, confidence: float, reasoning: str) -> Intent:
+    return Intent(
+        intent_type=IntentType.NEEDS_CLARIFICATION,
+        confidence=confidence,
+        raw_message=message,
+        reasoning=reasoning,
+    )
 
-    async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
-                base_url=self._base_url,
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "https://ai-record-label.local",
-                    "X-Title": "AI Record Label Intent Parser",
-                },
-                timeout=httpx.Timeout(30.0, connect=10.0),
-            )
-        return self._client
 
-    async def classify(self, message: str, context: str = "") -> Intent:
-        """Classify an artist SMS message.
+def _parse_intent(content: str, original_message: str) -> Intent:
+    try:
+        text = content.strip()
+        if text.startswith("```"):
+            text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+            if text.endswith("```"):
+                text = text[:-3]
+            text = text.strip()
 
-        Parameters
-        ----------
-        message:
-            The raw SMS text from the artist.
-        context:
-            Optional context about the current release state (e.g. "Track is
-            in FEEDBACK_GIVEN state, A&R sent mix notes yesterday").
+        parsed = json.loads(text)
+    except (KeyError, IndexError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to parse LLM response: %s", exc)
+        return _clarify(original_message, 0.0, f"Parse error: {exc}")
 
-        Returns
-        -------
-        Intent with type, confidence, and extracted data.  If confidence is
-        below threshold, intent_type will be ``needs_clarification``.
-        """
-        user_content = f"Artist message: {message!r}"
-        if context:
-            user_content = f"Context: {context}\n\n{user_content}"
+    confidence = float(parsed.get("confidence", 0.0))
+    intent_type_raw = parsed.get("intent_type", "casual")
 
-        client = await self._get_client()
+    try:
+        intent_type = IntentType(intent_type_raw)
+    except ValueError:
+        logger.warning("Unknown intent type %r", intent_type_raw)
+        return _clarify(original_message, 0.0, "Parse error: unknown intent_type")
 
-        try:
-            response = await client.post(
-                "/chat/completions",
-                json={
-                    "model": self._model,
-                    "messages": [
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": user_content},
-                    ],
-                    "temperature": 0.1,
-                    "max_tokens": 256,
-                },
-            )
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            logger.error("OpenRouter API error: %s %s", exc.response.status_code, exc.response.text)
-            return Intent(
-                intent_type=IntentType.NEEDS_CLARIFICATION,
-                confidence=0.0,
-                raw_message=message,
-                reasoning=f"API error: {exc.response.status_code}",
-            )
-        except httpx.RequestError as exc:
-            logger.error("OpenRouter request failed: %s", exc)
-            return Intent(
-                intent_type=IntentType.NEEDS_CLARIFICATION,
-                confidence=0.0,
-                raw_message=message,
-                reasoning=f"Request failed: {exc}",
-            )
-
-        return self._parse_response(response.json(), message)
-
-    def _parse_response(self, api_response: dict[str, Any], original_message: str) -> Intent:
-        """Parse the OpenRouter API response into an Intent."""
-        try:
-            content = api_response["choices"][0]["message"]["content"]
-            # Strip markdown code fences if present.
-            content = content.strip()
-            if content.startswith("```"):
-                content = content.split("\n", 1)[1] if "\n" in content else content[3:]
-                if content.endswith("```"):
-                    content = content[:-3]
-                content = content.strip()
-
-            parsed = json.loads(content)
-        except (KeyError, IndexError, json.JSONDecodeError) as exc:
-            logger.warning("Failed to parse LLM response: %s", exc)
-            return Intent(
-                intent_type=IntentType.NEEDS_CLARIFICATION,
-                confidence=0.0,
-                raw_message=original_message,
-                reasoning=f"Parse error: {exc}",
-            )
-
-        confidence = float(parsed.get("confidence", 0.0))
-        intent_type_raw = parsed.get("intent_type", "casual")
-
-        try:
-            intent_type = IntentType(intent_type_raw)
-        except ValueError:
-            intent_type = IntentType.NEEDS_CLARIFICATION
-            confidence = 0.0
-
-        # Apply confidence threshold.
-        if confidence < self._confidence_threshold:
-            return Intent(
-                intent_type=IntentType.NEEDS_CLARIFICATION,
-                confidence=confidence,
-                extracted_data=parsed.get("extracted_data", {}),
-                raw_message=original_message,
-                reasoning=parsed.get("reasoning", "Below confidence threshold"),
-            )
-
-        return Intent(
-            intent_type=intent_type,
-            confidence=confidence,
-            extracted_data=parsed.get("extracted_data", {}),
-            raw_message=original_message,
-            reasoning=parsed.get("reasoning", ""),
+    if confidence < CONFIDENCE_THRESHOLD:
+        return _clarify(
+            original_message,
+            confidence,
+            parsed.get("reasoning", "Below confidence threshold"),
         )
 
-    async def close(self) -> None:
-        """Close the underlying HTTP client."""
-        if self._client and not self._client.is_closed:
-            await self._client.aclose()
+    return Intent(
+        intent_type=intent_type,
+        confidence=confidence,
+        extracted_data=parsed.get("extracted_data", {}),
+        raw_message=original_message,
+        reasoning=parsed.get("reasoning", ""),
+    )
+
+
+async def classify_artist_intent(message: str, context: str = "") -> Intent:
+    """Dez (the manager agent) classifies an inbound artist message.
+
+    Parameters
+    ----------
+    message:
+        The raw SMS text from the artist.
+    context:
+        Optional context about the current release state (e.g. "Track is
+        in FEEDBACK_GIVEN state, A&R sent mix notes yesterday").
+    """
+    user_content = f"Today is {date.today().isoformat()}.\n\nArtist message: {message!r}"
+    if context:
+        user_content = f"Context: {context}\n\n{user_content}"
+
+    try:
+        content = await agent_complete(
+            "manager",
+            f"{_CLASSIFICATION_INSTRUCTIONS}\n\n{user_content}",
+            temperature=0.1,
+            max_tokens=1024,
+        )
+    except httpx.HTTPStatusError as exc:
+        logger.error("OpenRouter API error: %s %s", exc.response.status_code, exc.response.text)
+        return _clarify(message, 0.0, f"API error: {exc.response.status_code}")
+    except httpx.RequestError as exc:
+        logger.error("OpenRouter request failed: %s", exc)
+        return _clarify(message, 0.0, f"Request failed: {exc}")
+    except AgentLLMError as exc:
+        logger.error("Agent call failed: %s", exc)
+        return _clarify(message, 0.0, f"Agent error: {exc}")
+
+    return _parse_intent(content, message)

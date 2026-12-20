@@ -69,24 +69,36 @@ Nothing ships without you: agents draft, you approve by text, then they execute.
 
 ## Quickstart
 
-One key. That's the whole setup:
+Install [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Node.js LTS](https://nodejs.org/en/download) (including npm). On Windows use their Windows installers or `winget install --id Git.Git`, `winget install --id astral-sh.uv` and `winget install --id OpenJS.NodeJS.LTS`. On macOS with Homebrew use `brew install git uv node`. On Linux use the Git and Node.js LTS packages for your distribution and the uv installer. Open a fresh terminal after installation so their commands appear on PATH. The launcher asks uv for Python 3.12 if needed. Each artist supplies their own OpenRouter key for the AI reviews and can independently authorize calendar or voice services.
+
+On macOS/Linux:
 
 ```bash
-git clone <this-repo> && cd ai-record-label
-uv sync
-cp .env.example .env   # add your OPENROUTER_API_KEY — https://openrouter.ai/keys
-./scripts/launch.sh    # prints the model rundown, starts services + desktop app
+git clone <this-repo> && cd hermes-record-label
+cp .env.example .env   # add your own OPENROUTER_API_KEY
+./scripts/launch.sh    # installs dependencies if missing, builds the UI, starts local services
+# Later: ./scripts/launch.sh --stop
 ```
 
-On Windows PowerShell, use the equivalent launcher (it also builds the web UI and
-applies every pending database migration):
+On Windows PowerShell:
 
 ```powershell
+git clone <this-repo>
+cd hermes-record-label
+Copy-Item .env.example .env   # add your own OPENROUTER_API_KEY
 .\scripts\launch.ps1
 # Later: .\scripts\launch.ps1 -Stop
 ```
 
-Requires: Python 3.12+ and an [OpenRouter](https://openrouter.ai/keys) API key — that single key powers every agent and pipeline stage. Everything else in `.env` is optional and unlocks one feature each (Twilio → SMS with your label staff, B2 → cloud audio vault, Google OAuth → calendar sync). The analysis pipeline and desktop app run without any of them.
+Open `http://localhost:8086/`. In **Settings**, choose your existing Ableton export folder and optionally its project folder. The label can also accept files in the default inbox. Keep `WATCH_FOLDER` unset to let the saved settings take effect. On Windows only, the launcher includes the floating start/stop overlay. Manually exporting music into the watch folder works across operating systems; direct Ableton GUI bounce automation currently targets Windows Live 12.
+
+Local data, settings and account authorization remain in a per-user directory (`%APPDATA%\ai-record-label` on Windows, `~/Library/Application Support/ai-record-label` on macOS, or `$XDG_DATA_HOME/ai-record-label` / `~/.local/share/ai-record-label` on Linux). Use `AI_RECORD_LABEL_DATA` and `API_PORT` to run an isolated local instance; the launchers default to the loopback network interface. The optional Hermes gateway, Google Drive mount, Cloudflare tunnel, Litestream and B2 vault are unnecessary for standard local operation. Existing hosted macOS deployments can retain their original behavior with `./scripts/launch.sh --deployment` (and `--deployment --stop`).
+
+**Live work tracking:** On Windows, My Data Board measures Ableton foreground intervals with recent keyboard/mouse interaction (within 60 seconds) for an unambiguous indexed main Live Set title. Idle or background intervals and gaps between samples are excluded from the work estimate. An optional locally running RoomBridgeOSC adapter supplies separate playback measurements through a read-only loopback request; the app does not start or configure Ableton. Playback and interaction may overlap, so do not add them together. Live tracking is currently Windows-only; historical project metadata remains available across supported platforms.
+
+Google sign-in requires an OAuth desktop client configured for Google Calendar. For public distribution, the project publisher must supply an approved OAuth client and complete any required Google consent verification; users authorize their own calendar accounts. Never include a user’s refresh token or project `.env` in a distribution. See [Google Calendar setup](docs/GOOGLE_CALENDAR.md) for the connection flow.
+
+The Windows workflow has been exercised locally. macOS/Linux launchers use the same Python watcher, HTTP API, database migrations and web UI; platform-specific runtime acceptance is still required there.
 
 Run the tests:
 

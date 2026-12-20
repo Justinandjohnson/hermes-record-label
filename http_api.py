@@ -654,6 +654,14 @@ def _delete_track_tracking(*, track_id: int, delete_file: bool = False) -> dict:
                 cur = conn.execute(f"DELETE FROM {table_name} WHERE track_id = ?", (track_id,))
                 if cur.rowcount:
                     deleted_children[table_name] = cur.rowcount
+            if _table_exists(conn, "audio_memory"):
+                # FK first_noticed_track_id -> tracks.id; the track_id column
+                # scan above cannot see it, so the delete would fail with a
+                # FOREIGN KEY constraint error.
+                cur = conn.execute(
+                    "UPDATE audio_memory SET first_noticed_track_id = NULL WHERE first_noticed_track_id = ?",
+                    (track_id,),
+                )
             cur = conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
             if cur.rowcount != 1:
                 raise ValueError(f"Track {track_id} was not deleted")
@@ -1403,27 +1411,30 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
         return hmac.compare_digest(auth, expected)
 
     def _local_token_bootstrap_allowed(self) -> bool:
-        """Only expose the bootstrap token to this app's local browser/Tauri origins."""
+        """Expose the bootstrap token to this app's local browser/Tauri origins,
+        or to devices on the private LAN (phone recordings via Mobile MCP)."""
         try:
-            if not ipaddress.ip_address(self.client_address[0]).is_loopback:
-                return False
+            ip = ipaddress.ip_address(self.client_address[0])
         except ValueError:
             return False
-        host_header = self.headers.get("Host", "").strip().lower()
-        host = (
-            host_header.split("]", 1)[0] + "]"
-            if host_header.startswith("[")
-            else host_header.split(":", 1)[0]
-        )
-        if host not in {"localhost", "127.0.0.1", "[::1]"}:
-            return False
-        origin = self.headers.get("Origin", "").strip().lower()
-        return not origin or origin in {
-            "http://localhost:8086",
-            "http://127.0.0.1:8086",
-            "tauri://localhost",
-            "http://tauri.localhost",
-        }
+        if ip.is_loopback:
+            host_header = self.headers.get("Host", "").strip().lower()
+            host = (
+                host_header.split("]", 1)[0] + "]"
+                if host_header.startswith("[")
+                else host_header.split(":", 1)[0]
+            )
+            if host not in {"localhost", "127.0.0.1", "[::1]"}:
+                return False
+            origin = self.headers.get("Origin", "").strip().lower()
+            port = int(os.environ.get("PORT") or os.environ.get("API_PORT", "8086"))
+            return not origin or origin in {
+                f"http://localhost:{port}",
+                f"http://127.0.0.1:{port}",
+                "tauri://localhost",
+                "http://tauri.localhost",
+            }
+        return ip.is_private
 
     def _parse_url(self) -> tuple[str, dict[str, list[str]]]:
         parsed = urlparse(self.path)
@@ -1744,6 +1755,11 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
             "/track_audio",
             "/release_states",
             "/settings",
+            "/calendar/status",
+            "/calendar/feed",
+            "/dallas/analytics",
+            "/voice/status",
+            "/voice/library",
             "/api/intake",
             "/artist_message",
             "/verdict",
@@ -2089,6 +2105,18 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
             elif path == "/insights/graph":
                 self._json(200, _build_insights_graph())
 
+            elif path == "/calendar/feed":
+                from session_intelligence.track_calendar import calendar_feed
+                self._json(200, calendar_feed(DB_PATH))
+
+            elif path == "/dallas/analytics":
+                from session_intelligence.dallas_analytics import dallas_analytics
+                self._json(200, dallas_analytics(DB_PATH))
+
+            elif path == "/calendar/status":
+                from session_intelligence.calendar_auth import status
+                self._json(200, status())
+
             elif path == "/settings":
                 self._json(200, _read_settings())
 
@@ -2175,6 +2203,27 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     logger.exception("Event handler error for event=%s", event)
                     self._json(500, {"status": "error", "detail": str(exc)})
+
+            elif path in {"/calendar/client", "/calendar/composio-config", "/calendar/connect", "/calendar/disconnect"}:
+                if not ipaddress.ip_address(self.client_address[0]).is_loopback or not self._local_token_bootstrap_allowed():
+                    self._error(403, "Connect Google Calendar on the computer running Hermes.")
+                    return
+                from session_intelligence import calendar_auth
+                try:
+                    if path == "/calendar/client":
+                        calendar_auth.configure_client(data)
+                    elif path == "/calendar/composio-config":
+                        if not isinstance(data, dict):
+                            raise ValueError("Provide Composio configuration as an object.")
+                        calendar_auth.configure_composio(data)
+                    elif path == "/calendar/connect":
+                        calendar_auth.begin_connection(data.get("provider", "google") if isinstance(data, dict) else "google")
+                    else:
+                        calendar_auth.disconnect()
+                except ValueError as exc:
+                    self._error(400, str(exc))
+                    return
+                self._json(200, calendar_auth.status())
 
             elif path == "/settings":
                 if not isinstance(data, dict):
@@ -2396,6 +2445,24 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
                 except MarenOrchestrationError as exc:
                     self._error(400, str(exc))
                     return
+                track_id = int(picked["track_id"])
+
+                def _fire_submitted() -> None:
+                    try:
+                        _fire_event(
+                            "artwork_submitted",
+                            {"track_id": track_id, "generation_id": generation_id},
+                        )
+                    except Exception:
+                        logger.exception(
+                            "artwork_submitted dispatch failed for track %s", track_id
+                        )
+
+                threading.Thread(
+                    target=_fire_submitted,
+                    name=f"artwork-submitted-{track_id}",
+                    daemon=True,
+                ).start()
                 self._json(200, {"generation": picked})
 
             else:
@@ -2521,7 +2588,7 @@ def _timeout_scanner_loop(interval_seconds: float = 1800.0) -> None:
 # ── Entry point ────────────────────────────────────────────────────────────────
 
 
-FISH_SPEECH_DIR = Path(os.environ.get("FISH_SPEECH_DIR", r"D:\jj-studio-v2\fish-speech"))
+FISH_SPEECH_DIR = Path(os.environ.get("FISH_SPEECH_DIR", str(_DATA_DIR / "fish-speech")))
 FISH_LOCAL_PORT = int(os.environ.get("FISH_LOCAL_PORT", "8090"))
 _FISH_GPU_MIN_VRAM_MB = int(os.environ.get("FISH_PREWARM_MIN_VRAM_MB", "8192"))
 
@@ -2642,6 +2709,18 @@ def main() -> None:
     )
     conductor_runtime.start()
 
+    # Telegram inbound — artist texts go to Ravi, who always replies and can
+    # do the production work (renders, files, status). No-op without a
+    # TELEGRAM_BOT_TOKEN.
+    from coordination.telegram_inbound import start as telegram_inbound_start
+
+    telegram_thread = threading.Thread(
+        target=telegram_inbound_start,
+        daemon=True,
+        name="telegram-inbound",
+    )
+    telegram_thread.start()
+
     # Nag / timeout scanner — fires timeout_feedback_stale, timeout_art_overdue,
     # timeout_release_date_missed when tracks stall.  Runs every 30 min by default.
     timeout_interval = float(os.environ.get("TIMEOUT_SCAN_INTERVAL_SECONDS", "1800"))
@@ -2657,7 +2736,7 @@ def main() -> None:
     prewarm_thread = threading.Thread(target=_prewarm_fish_local, daemon=True, name="fish-prewarm")
     prewarm_thread.start()
 
-    server = ThreadedHTTPServer(("0.0.0.0", port), RecordLabelHandler)
+    server = ThreadedHTTPServer((os.environ.get("API_BIND_HOST", "0.0.0.0"), port), RecordLabelHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
