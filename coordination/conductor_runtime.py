@@ -424,7 +424,7 @@ class StudioConductorRuntime:
                    ) AS state_changed_at
               FROM tracks t
               LEFT JOIN projects p ON p.id = t.project_id
-             WHERE t.state IN ('FEEDBACK_GIVEN', 'ART_NEEDED', 'RELEASE_READY')
+             WHERE t.state IN ('FEEDBACK_GIVEN', 'ART_NEEDED', 'RELEASE_READY') AND t.is_demo=0
             """
         ).fetchall()
 
@@ -639,6 +639,7 @@ class StudioConductorRuntime:
                    ) AS state_changed_at
               FROM tracks t
               LEFT JOIN projects p ON p.id = t.project_id
+             WHERE t.is_demo=0
             """
         ).fetchall()
         for row in rows:
@@ -662,7 +663,7 @@ class StudioConductorRuntime:
         return tracked_releases, release_titles, release_dates
 
     def _track_created_timestamps(self, conn: sqlite3.Connection) -> list[datetime]:
-        rows = conn.execute("SELECT created_at FROM tracks ORDER BY created_at ASC").fetchall()
+        rows = conn.execute("SELECT created_at FROM tracks WHERE is_demo=0 ORDER BY created_at ASC").fetchall()
         return [parsed for row in rows if (parsed := _parse_timestamp(row["created_at"])) is not None]
 
     def _weekly_activity_snapshot(
@@ -680,12 +681,12 @@ class StudioConductorRuntime:
             "sessions": 0,
         }
         snapshot["tracks_added"] = conn.execute(
-            "SELECT COUNT(*) FROM tracks WHERE created_at >= ? AND created_at <= ?",
+            "SELECT COUNT(*) FROM tracks WHERE is_demo=0 AND created_at >= ? AND created_at <= ?",
             (start_text, end_text),
         ).fetchone()[0]
         if _table_exists(conn, "feedback"):
             snapshot["feedback_events"] = conn.execute(
-                "SELECT COUNT(*) FROM feedback WHERE created_at >= ? AND created_at <= ?",
+                "SELECT COUNT(*) FROM feedback WHERE (track_id IS NULL OR track_id IN (SELECT id FROM tracks WHERE is_demo=0)) AND created_at >= ? AND created_at <= ?",
                 (start_text, end_text),
             ).fetchone()[0]
         if _table_exists(conn, "release_states"):

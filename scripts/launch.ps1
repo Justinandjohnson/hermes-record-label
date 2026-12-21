@@ -23,6 +23,14 @@ $DataDir = if ($env:AI_RECORD_LABEL_DATA) {
 } else {
     Join-Path $(if ($env:APPDATA) { $env:APPDATA } else { Join-Path $env:USERPROFILE "AppData\Roaming" }) "ai-record-label"
 }
+$ProviderFile = Join-Path $DataDir "provider.env"
+if (Test-Path -LiteralPath $ProviderFile) {
+    foreach ($line in Get-Content -LiteralPath $ProviderFile) {
+        if ($line -match '^(OPENROUTER_API_KEY|ELEVENLABS_API_KEY|FISH_API_KEY)=(.+)$') {
+            [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process")
+        }
+    }
+}
 $InboxDir = Join-Path $DataDir "inbox"
 $DbFile = Join-Path $DataDir "hermes.db"
 $SettingsFile = Join-Path $DataDir "settings.json"
@@ -106,6 +114,8 @@ Write-Info "Applying database migrations"
 & $PythonExe (Join-Path $Root "scripts\migrate_db.py") $DbFile
 if ($LASTEXITCODE -ne 0) { throw "Database migration failed." }
 Write-Ok "Database ready"
+& $PythonExe (Join-Path $Root "scripts\seed_demo.py") $DbFile
+if ($LASTEXITCODE -ne 0) { throw "Demo catalog setup failed." }
 
 if (-not $NoBuild) {
     $npm = Get-Command npm -ErrorAction SilentlyContinue

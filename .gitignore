@@ -26,6 +26,8 @@ hermes.db-wal
 # Audio files (large — stored in B2, not git)
 inbox/
 *.mp3
+# Artist-approved bundled demo audio
+!demo/examples/*.mp3
 *.wav
 *.flac
 *.aiff
@@ -57,3 +59,8 @@ desktop-app/src-tauri/target/
 .pytest_cache/
 .ruff_cache/
 eval-results/
+
+# Private provider keys stored per installation
+provider.env
+
+.review-locks/

@@ -1,0 +1,1040 @@
+{
+  "tracks": [
+    {
+      "id": 1,
+      "title": "spaceshoes",
+      "project_id": 1,
+      "parent_track_id": null,
+      "version": 1,
+      "duration_seconds": 112.0,
+      "state": "FEEDBACK_GIVEN",
+      "audio": "spaceshoes-v1.mp3",
+      "audio_analyses": [
+        {
+          "model_used": "google/gemini-3.1-flash-lite",
+          "bpm": 120.0,
+          "musical_key": "C minor",
+          "energy_curve": "[{\"timestamp\": \"0:00\", \"energy_level\": 0.3}, {\"timestamp\": \"0:08\", \"energy_level\": 0.35}, {\"timestamp\": \"0:16\", \"energy_level\": 0.4}, {\"timestamp\": \"0:24\", \"energy_level\": 0.45}, {\"timestamp\": \"0:32\", \"energy_level\": 0.5}, {\"timestamp\": \"0:40\", \"energy_level\": 0.55}, {\"timestamp\": \"0:48\", \"energy_level\": 0.6}, {\"timestamp\": \"0:56\", \"energy_level\": 0.65}, {\"timestamp\": \"1:04\", \"energy_level\": 0.7}, {\"timestamp\": \"1:12\", \"energy_level\": 0.65}, {\"timestamp\": \"1:20\", \"energy_level\": 0.6}, {\"timestamp\": \"1:28\", \"energy_level\": 0.55}, {\"timestamp\": \"1:36\", \"energy_level\": 0.5}, {\"timestamp\": \"1:44\", \"energy_level\": 0.4}]",
+          "structure": "{\"intro\": \"0:00-0:15\", \"verse1\": \"0:15-0:45\", \"chorus1\": \"0:45-1:15\", \"outro\": \"1:15-1:52\"}",
+          "instruments": "[\"808 kick\", \"hi-hats\", \"synth pad\", \"vocal sample\", \"snare\"]",
+          "genre_tags": "[\"lo-fi hip hop\", \"ambient\"]",
+          "mood_tags": "[\"melancholic\", \"introspective\", \"nocturnal\"]",
+          "mix_observations": "[{\"timestamp\": \"0:00\", \"observation\": \"The low end is very prominent from the start -- 808 dominates the mix\"}, {\"timestamp\": \"0:08\", \"observation\": \"Sub bass sustains, hi-hats enter panned slightly right, stereo field narrow\"}, {\"timestamp\": \"0:16\", \"observation\": \"Snare hits, vocal sample sits mid-center, low-pass on drums becoming audible\"}, {\"timestamp\": \"0:24\", \"observation\": \"Energy builds, kick and bass lock tightly, minimal high-end content\"}, {\"timestamp\": \"0:32\", \"observation\": \"Pad texture widens, subtle saturation on the snare adds grit\"}, {\"timestamp\": \"0:40\", \"observation\": \"High-end frequencies begin to open up, preparing for the chorus\"}, {\"timestamp\": \"0:48\", \"observation\": \"Full arrangement, kick is punchy, vocal sample is layered with reverb\"}, {\"timestamp\": \"0:56\", \"observation\": \"Consistent energy, mix is well-balanced with good separation\"}, {\"timestamp\": \"1:04\", \"observation\": \"Slight compression pumping on the master bus, adding rhythmic movement\"}, {\"timestamp\": \"1:12\", \"observation\": \"Beginnings of the outro, high-end starts to roll off\"}, {\"timestamp\": \"1:20\", \"observation\": \"Vocal sample fades, focus shifts back to the pad and 808\"}, {\"timestamp\": \"1:28\", \"observation\": \"Hi-hats drop out, leaving a sparse, atmospheric texture\"}, {\"timestamp\": \"1:36\", \"observation\": \"Sub bass remains, but the kick pattern becomes more sporadic\"}, {\"timestamp\": \"1:44\", \"observation\": \"Final fade out, low-pass filter closing completely\"}]",
+          "notable_moments": "[{\"timestamp\": \"0:45\", \"description\": \"The beat switch here is really effective -- shifts energy completely\", \"quality_judgment\": \"strength\"}, {\"timestamp\": \"1:30\", \"description\": \"The bridge loses momentum -- the sparse arrangement doesn't support the transition\", \"quality_judgment\": \"weakness\"}]"
+        }
+      ],
+      "track_segments": [
+        {
+          "start_sec": 0.0,
+          "end_sec": 10.704,
+          "section_label": "intro",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "A steady, repetitive electronic beat featuring a punchy kick drum on beats 1 and 3, a crisp snare on 2 and 4, and a driving, syncopated synth bassline. A subtle hi-hat pattern runs throughout.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 10.704,
+          "end_sec": 18.947,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and consistent hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 18.947,
+          "end_sec": 22.709,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and consistent hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a spinning bicycle wheel",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 22.709,
+          "end_sec": 26.703,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and consistent hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a conveyor belt moving in a factory",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 26.703,
+          "end_sec": 34.946,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and consistent hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a digital clock counting seconds",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 34.946,
+          "end_sec": 38.708,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hat\", \"kick drum\", \"snare\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and consistent hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a pendulum swinging back and forth",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 38.708,
+          "end_sec": 42.701,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "A repetitive electronic loop featuring a punchy kick drum on beats 1 and 3, a crisp snare on 2 and 4, and a driving, rhythmic synth bassline. The hi-hats provide a constant 16th-note pulse.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 42.701,
+          "end_sec": 51.037,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, synth bassline, and 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 51.037,
+          "end_sec": 54.706,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, synth bassline, and 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 54.706,
+          "end_sec": 58.7,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, synth bassline, and 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 58.7,
+          "end_sec": 67.036,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, synth bassline, and 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 67.036,
+          "end_sec": 70.705,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hats\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, synth bassline, and 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 70.705,
+          "end_sec": 74.699,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "A repetitive electronic loop featuring a driving kick drum on every beat, crisp hi-hats, and a syncopated synth bassline. The synth chords are bright and staccato, providing a rhythmic texture.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 74.699,
+          "end_sec": 83.035,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on every beat, hi-hats, and syncopated synth bassline with bright staccato chords.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 83.035,
+          "end_sec": 86.703,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on every beat, hi-hats, and syncopated synth bassline with bright staccato chords.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 86.703,
+          "end_sec": 93.46,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on every beat, hi-hats, and syncopated synth bassline with bright staccato chords.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 93.46,
+          "end_sec": 99.033,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on every beat, hi-hats, and syncopated synth bassline with bright staccato chords.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 99.033,
+          "end_sec": 102.702,
+          "section_label": "loop",
+          "energy": 5,
+          "elements_present": "[\"synth bass\", \"kick drum\", \"hi-hats\", \"synth chords\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on every beat, hi-hats, and syncopated synth bassline with bright staccato chords.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 102.702,
+          "end_sec": 112.0,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"hi-hats\", \"snare\", \"kick drum\"]",
+          "mood": "hypnotic",
+          "production_notes": "A steady, repetitive electronic loop featuring a deep, pulsing synth bassline, a crisp kick drum on every beat, and a sharp snare on beats 2 and 4. A subtle, metallic hi-hat pattern plays in the background, maintaining a consistent, driving rhythm throughout the segment.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a spinning mechanical gear in a dark room",
+          "model_used": "google/gemini-3.1-flash-lite"
+        }
+      ],
+      "track_audio_features": [
+        {
+          "bpm": 117.5,
+          "beat_count": 221,
+          "time_signature": "4/4",
+          "musical_key": "C minor",
+          "key_confidence": 0.7631,
+          "spectral_centroid_mean": 1351.23,
+          "spectral_rolloff_mean": 3030.11,
+          "loudness_rms": 0.048786,
+          "dynamic_range_db": 6.82,
+          "mode": "minor",
+          "hpss_harmonic_ratio": 0.8112,
+          "onset_density": 4.589,
+          "tempo_variability": 0.024,
+          "pulse_clarity": 0.1,
+          "spectral_flatness_mean": 0.003658,
+          "spectral_contrast_mean": 23.1553,
+          "zero_crossing_rate_mean": 0.032737,
+          "tonnetz_mean": "[-0.04831, 0.1635, -0.07858, 0.07613, -0.00883, 0.03645]",
+          "mfcc_mean": "[-318.267, 158.8007, 25.1507, 8.3709, 13.1321, 12.4362, -13.1087, 4.8615, 1.2823, 13.2059, 6.6654, 4.5641, 6.8596]",
+          "mfcc_var": "[3559.8823, 2632.9607, 1055.4999, 219.6646, 107.2366, 214.6096, 134.4875, 145.6725, 68.2318, 44.5659, 45.0855, 35.5626, 34.1462]",
+          "madmom_bpm": null,
+          "madmom_beat_confidence": null,
+          "madmom_downbeat_count": null,
+          "madmom_swing_ratio": null
+        }
+      ],
+      "roundtable_verdicts": [
+        {
+          "recommendation": "REVISE",
+          "headline": "The 0:45 switch is the point. Tighten the wait.",
+          "reasoning": "The room agrees the beat switch at 0:45 is the moment, but the first 45 seconds are dragging. A&R wants the intro tightened so the switch feels earned; Kallman wants the first 30 seconds to do the work; Rhone and Rubin are asking whether the heavy drum is serving a feeling or just filling space. This can land, but only if the wait becomes intentional or gets cut.",
+          "next_action_kind": "request_revision",
+          "next_action_payload": "{\"focus_areas\": [\"Tighten the first 45 seconds so the 0:45 beat switch feels earned, not just arrived.\", \"Make the heavy drum at 0:16 carry weight or cut the static loop so the intro isn't just waiting.\", \"Decide who or what community claims this sound, or make the silence before the switch intentional.\"]}"
+        }
+      ],
+      "feedback": [
+        {
+          "agent": "rubin",
+          "message": "the loop repeats for ninety seconds before the beat switch. does the repetition serve the truth, or is it just waiting? what is the one thing this track is trying to say? Visually: a single candle flickering in a dark room",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "essential_question_review",
+          "timestamp_sec": 42.701
+        },
+        {
+          "agent": "a_and_r",
+          "message": "the loop is hypnotic but static for way too long. i love the beat switch at 0:45, it finally lets the energy breathe. but the first 45 seconds are just waiting for that hit. tighten the intro so the switch feels earned, not just arriving. keep the rest, it’s solid. Visually: a neon sign flickering in the rain",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "analysis_feedback",
+          "timestamp_sec": 45.0
+        },
+        {
+          "agent": "kallman",
+          "message": "rubin says the loop is waiting. i say it's just a loop. no identity here. that beat switch at 45 seconds feels like a relief, not a statement. you're hiding behind the repetition. what does this sound like when it's only itself? Visually: a blank white screen",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "early_conviction_feedback",
+          "timestamp_sec": 45.0
+        },
+        {
+          "agent": "janick",
+          "message": "one track in. i can't see the world yet. what is the second chapter? Visually: a single door closing in a dark hallway",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "vision_assessment",
+          "timestamp_sec": null
+        },
+        {
+          "agent": "rhone",
+          "message": "i can't tell if this is coming from a specific place yet. the 808 is loud, but it's not speaking to anyone in particular. is this a product of a community, or just a sound? that difference matters more than the mix right now. tell me who is going to claim this first. Visually: a worn vinyl record spinning in a dusty, dimly lit room",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "cultural_authenticity_read",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "a_and_r",
+          "message": "craig, you're calling it static, but i hear a trance state. the low-pass on those drums at 0:16 is doing heavy lifting. don't cut the wait, make it heavier. i want the 808 to feel like a physical weight in the chest before that switch hits. what's the specific feeling you're chasing in that first 45 seconds? Visually: thick fog rolling over wet pavement, lit by a single amber streetlamp",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 16.0
+        },
+        {
+          "agent": "kallman",
+          "message": "ravi, you're chasing a feeling. i'm looking for a reason to exist. ninety seconds of the same loop isn't a trance, it's a waiting room. the beat switch at 0:45 is the only moment that feels inevitable. cut the fat. let the first thirty seconds do the work. if this can't declare itself in the first minute, it's not ready. Visually: a digital clock counting seconds",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 45.0
+        },
+        {
+          "agent": "janick",
+          "message": "craig, you’re looking for a declaration. i’m looking for a signature. one track isn’t a world, it’s a first word. the question isn’t if it’s static, it’s if it’s yours. what is the next record going to sound like when it’s not waiting? Visually: a single worn shoe on a concrete floor, lit by a thin beam of moonlight",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": null
+        },
+        {
+          "agent": "rhone",
+          "message": "John, you're asking if it's yours, but I'm asking if it's real. Craig's right that the repetition is a waiting room, but that's not where the culture lives. This 808 doesn't sound like it's from a specific community; it sounds like it's designed for a mood. That's not authenticity, that's engineering. Who is the first person that will claim this? If you can't name that person, you're chasing a feeling, not a foundation. Don't let the label tell you to cut the wait; let the music tell you where it's from. Visually: A worn vinyl record spinning in a dusty, dimly lit room",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rubin",
+          "message": "sylvia, you’re right that the sound is engineered. but the truth isn’t in the origin, it’s in the weight. is the 808 serving the feeling, or is it just filling space? listen to the silence before it hits. is that silence true, or is it just empty? what is the one thing this track is trying to say, without the production decisions you made? Visually: a single heavy weight falling onto a still surface",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "creative_director",
+          "message": "Rubin, your candle is too static for this pulse. The 808 isn't a flame; it's the rhythmic thud of a boot on wet asphalt. I see the beat switch at 45s not as a new scene, but as the camera pulling back from a close-up of a rain-slicked sidewalk to reveal a wider, darker alley. The low-pass filter on the drums at 0:16 is the visual equivalent of fog rolling in, blurring the edges until the switch clears the air. For the cover, I want that gritty, nocturnal texture—deep charcoal and muted amber. Do you have a specific city or street in mind where this track was born? Visually: Close-up of rain-slicked asphalt, amber light reflecting, camera pulling back to reveal a dark alley.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 45.0
+        },
+        {
+          "agent": "manager",
+          "message": "The room split: Craig wants the wait cut, Ravi wants it heavier. You decide if that 45-second build is the point or the problem. We're at version 1; answer that question before we touch a fader. If it's the point, we keep the texture and move to artwork. If not, we tighten the intro. Your call, your track. Visually: A rain-slicked sidewalk under amber streetlights, camera pulling back to a dark alley.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "review_round_summary",
+          "timestamp_sec": 45.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "spaceshoes",
+      "project_id": 1,
+      "parent_track_id": 1,
+      "version": 2,
+      "duration_seconds": 112.0,
+      "state": "FEEDBACK_GIVEN",
+      "audio": "spaceshoes-v2.mp3",
+      "audio_analyses": [
+        {
+          "model_used": "google/gemini-3.1-flash-lite",
+          "bpm": 140.0,
+          "musical_key": "C minor",
+          "energy_curve": "[{\"timestamp\": \"0:00\", \"energy_level\": 0.3}, {\"timestamp\": \"0:08\", \"energy_level\": 0.35}, {\"timestamp\": \"0:16\", \"energy_level\": 0.4}, {\"timestamp\": \"0:24\", \"energy_level\": 0.45}, {\"timestamp\": \"0:32\", \"energy_level\": 0.5}, {\"timestamp\": \"0:40\", \"energy_level\": 0.55}, {\"timestamp\": \"0:48\", \"energy_level\": 0.6}, {\"timestamp\": \"0:56\", \"energy_level\": 0.65}, {\"timestamp\": \"1:04\", \"energy_level\": 0.7}, {\"timestamp\": \"1:12\", \"energy_level\": 0.75}, {\"timestamp\": \"1:20\", \"energy_level\": 0.7}, {\"timestamp\": \"1:28\", \"energy_level\": 0.65}, {\"timestamp\": \"1:36\", \"energy_level\": 0.6}, {\"timestamp\": \"1:44\", \"energy_level\": 0.5}]",
+          "structure": "{\"intro\": \"0:00-0:16\", \"verse1\": \"0:16-0:48\", \"chorus1\": \"0:48-1:20\", \"outro\": \"1:20-1:52\"}",
+          "instruments": "[\"808 kick\", \"hi-hats\", \"synth pad\", \"vocal sample\", \"snare\"]",
+          "genre_tags": "[\"lo-fi hip hop\", \"ambient\"]",
+          "mood_tags": "[\"melancholic\", \"introspective\", \"nocturnal\"]",
+          "mix_observations": "[{\"timestamp\": \"0:00\", \"observation\": \"The low end is very prominent from the start -- 808 dominates the mix\"}, {\"timestamp\": \"0:08\", \"observation\": \"Sub bass sustains, hi-hats enter panned slightly right, stereo field narrow\"}, {\"timestamp\": \"0:16\", \"observation\": \"Snare hits, vocal sample sits mid-center, low-pass on drums becoming audible\"}, {\"timestamp\": \"0:24\", \"observation\": \"Energy builds, kick and bass lock tightly, minimal high-end content\"}, {\"timestamp\": \"0:32\", \"observation\": \"Pad texture widens, adding subtle harmonic saturation to the mid-range\"}, {\"timestamp\": \"0:40\", \"observation\": \"Vocal sample gains volume, slight increase in compression on the master bus\"}, {\"timestamp\": \"0:48\", \"observation\": \"Chorus entry, kick pattern becomes more syncopated, hi-hats increase in velocity\"}, {\"timestamp\": \"0:56\", \"observation\": \"Mid-range frequencies are crowded, pad and vocal competing for space\"}, {\"timestamp\": \"1:04\", \"observation\": \"Consistent energy, bass remains the anchor, high-end is rolled off significantly\"}, {\"timestamp\": \"1:12\", \"observation\": \"Subtle reverb tail on the snare adds depth to the otherwise dry mix\"}, {\"timestamp\": \"1:20\", \"observation\": \"Outro begins, hi-hats drop out, focus shifts back to the pad and vocal\"}, {\"timestamp\": \"1:28\", \"observation\": \"Bass frequencies begin to fade, mix feels more hollow and atmospheric\"}, {\"timestamp\": \"1:36\", \"observation\": \"Vocal sits too far back, competing with the pad in the 1-3kHz range\"}, {\"timestamp\": \"1:44\", \"observation\": \"Final decay, minimal instrumentation, mix is clean but lacks dynamic range\"}]",
+          "notable_moments": "[{\"timestamp\": \"0:48\", \"description\": \"The beat switch here is really effective -- shifts energy completely\", \"quality_judgment\": \"strength\"}, {\"timestamp\": \"1:20\", \"description\": \"The bridge loses momentum -- the sparse arrangement doesn't support the transition\", \"quality_judgment\": \"weakness\"}]"
+        }
+      ],
+      "track_segments": [
+        {
+          "start_sec": 0.0,
+          "end_sec": 10.704,
+          "section_label": "intro",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "A soft, atmospheric synth pad provides a lush, ethereal texture. A steady, muted kick drum hits on every beat, accompanied by a crisp, rapid hi-hat pattern that adds a sense of forward motion.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 10.704,
+          "end_sec": 18.947,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "Same loop as above, repeating: soft atmospheric synth pad, steady kick on every beat, and rapid hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 18.947,
+          "end_sec": 22.709,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "Same loop as above, repeating: soft atmospheric synth pad, steady kick on every beat, and rapid hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 22.709,
+          "end_sec": 26.703,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "Same loop as above, repeating: soft atmospheric synth pad, steady kick on every beat, and rapid hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 26.703,
+          "end_sec": 34.946,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "Same loop as above, repeating: soft atmospheric synth pad, steady kick on every beat, and rapid hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 34.946,
+          "end_sec": 38.708,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth pad\", \"kick\", \"hi-hat\"]",
+          "mood": "dreamy",
+          "production_notes": "Same loop as above, repeating: soft atmospheric synth pad, steady kick on every beat, and rapid hi-hat pattern.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign buzzing in the rain",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 38.708,
+          "end_sec": 42.701,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "A repetitive electronic loop featuring a punchy kick on beats 1 and 3, a crisp snare on 2 and 4, and a driving, syncopated synth bassline. The hi-hats provide a constant 16th-note pulse.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 42.701,
+          "end_sec": 51.037,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and constant 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 51.037,
+          "end_sec": 54.706,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and constant 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 54.706,
+          "end_sec": 58.7,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and constant 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 58.7,
+          "end_sec": 67.036,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and constant 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 67.036,
+          "end_sec": 70.705,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"kick\", \"snare\", \"hi-hat\"]",
+          "mood": "steady",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, driving synth bassline, and constant 16th-note hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon sign flickering in a dark alleyway",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 70.705,
+          "end_sec": 74.699,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "A repetitive electronic loop featuring a punchy kick on beats 1 and 3, a crisp snare on 2 and 4, and a steady 16th-note hi-hat pattern. A deep, pulsing synth bass provides the low end, while a bright, staccato synth lead plays a simple, rhythmic melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 74.699,
+          "end_sec": 83.035,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, steady 16th-note hi-hats, pulsing synth bass, and the staccato synth lead melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 83.035,
+          "end_sec": 86.703,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, steady 16th-note hi-hats, pulsing synth bass, and the staccato synth lead melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 86.703,
+          "end_sec": 93.46,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, steady 16th-note hi-hats, pulsing synth bass, and the staccato synth lead melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 93.46,
+          "end_sec": 99.033,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, steady 16th-note hi-hats, pulsing synth bass, and the staccato synth lead melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 99.033,
+          "end_sec": 102.702,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"kick\", \"snare\", \"hi-hat\", \"synth bass\", \"synth lead\"]",
+          "mood": "bouncy",
+          "production_notes": "Same loop as above, repeating: kick on beats 1 and 3, snare on 2 and 4, steady 16th-note hi-hats, pulsing synth bass, and the staccato synth lead melody.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit dance floor in an empty club",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 102.702,
+          "end_sec": 112.0,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synth bass\", \"percussion\", \"hi-hats\"]",
+          "mood": "hypnotic",
+          "production_notes": "A repetitive, minimal electronic loop featuring a pulsing, resonant synth bassline that provides a steady, driving low-end foundation. The percussion is sparse, consisting of crisp, tight hi-hats playing a consistent 16th-note pattern that adds a sense of forward motion. The texture is clean and dry, with no reverb or atmospheric effects, focusing entirely on the rhythmic interplay between the bass and the hi-hats.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a metronome ticking on a wooden table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        }
+      ],
+      "track_audio_features": [
+        {
+          "bpm": 117.5,
+          "beat_count": 221,
+          "time_signature": "4/4",
+          "musical_key": "C minor",
+          "key_confidence": 0.7631,
+          "spectral_centroid_mean": 1351.23,
+          "spectral_rolloff_mean": 3030.11,
+          "loudness_rms": 0.048786,
+          "dynamic_range_db": 6.82,
+          "mode": "minor",
+          "hpss_harmonic_ratio": 0.8112,
+          "onset_density": 4.589,
+          "tempo_variability": 0.024,
+          "pulse_clarity": 0.1,
+          "spectral_flatness_mean": 0.003658,
+          "spectral_contrast_mean": 23.1553,
+          "zero_crossing_rate_mean": 0.032737,
+          "tonnetz_mean": "[-0.04831, 0.1635, -0.07858, 0.07613, -0.00883, 0.03645]",
+          "mfcc_mean": "[-318.267, 158.8007, 25.1507, 8.3709, 13.1321, 12.4362, -13.1087, 4.8615, 1.2823, 13.2059, 6.6654, 4.5641, 6.8596]",
+          "mfcc_var": "[3559.8823, 2632.9607, 1055.4999, 219.6646, 107.2366, 214.6096, 134.4875, 145.6725, 68.2318, 44.5659, 45.0855, 35.5626, 34.1462]",
+          "madmom_bpm": null,
+          "madmom_beat_confidence": null,
+          "madmom_downbeat_count": null,
+          "madmom_swing_ratio": null
+        }
+      ],
+      "roundtable_verdicts": [
+        {
+          "recommendation": "REVISE",
+          "headline": "One fix: keep the synth alive through the outro.",
+          "reasoning": "The room split on identity — neon, 808, community — but the only concrete blocker is the outro. The A&R heard the 0:48 kick shift as the energy peak, then the track goes too sparse after 1:20. Keep the bouncy chorus synth lead running underneath the bassline so the ending lands instead of dying. The 0:00-0:38 loop is the strength to preserve; it's steady and hypnotic, and the revision should protect it. If the last 20 seconds still feel like the track's pulse, this clears for artwork.",
+          "next_action_kind": "request_revision",
+          "next_action_payload": "{\"focus_areas\": [\"Outro (1:20 onward): keep the bouncy chorus synth lead running underneath the bassline; success is the ending still feels like the track's pulse, not a fade-out.\"]}"
+        }
+      ],
+      "feedback": [
+        {
+          "agent": "kallman",
+          "message": "that 808 front-loading the intro at 0:00 declares the vibe immediately. but the whole track sits at flat energy 4 — the beat switch at 0:48 tries to lift it and fails. commit to the drop or pull the low end back. Visually: a single wet red neon sign buzzing in a dark, rain-slicked alley.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "early_conviction_feedback",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "a_and_r",
+          "message": "ok just finished. the shift at 0:48 where the kick pattern syncopates is solid — that's your energy peak. but the outro from 1:20 onwards loses all momentum because it's too sparse; you're stripping out too much when you need to land the transition. keep that bouncy synth lead from the chorus running underneath the bassline in the outro so the energy doesn't just die Visually: empty club dance floor, neon lights flickering off one by one",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "analysis_feedback",
+          "timestamp_sec": 48.0
+        },
+        {
+          "agent": "janick",
+          "message": "two tracks in, same palette. is 'spaceshoes' a place or just a vibe? the neon anchor at 0:00 feels like a world, but i need to know if you're building a map or just collecting rooms Visually: a single neon sign buzzing in the rain, reflecting off wet pavement",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "vision_assessment",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rhone",
+          "message": "This record feels still forming. I don't hear a specific community claiming it yet; it leans on generic lo-fi tropes without a distinct cultural anchor. The signature texture is strong, but the mid-range crowding at 0:56 suggests you're prioritizing mix width over clarity. Decide who you are speaking to first before polishing the surface. Visually: a flickering neon sign reflecting in a puddle",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "cultural_authenticity_read",
+          "timestamp_sec": 56.0
+        },
+        {
+          "agent": "rubin",
+          "message": "the loop from 0:00 to 0:38 is the heart. it's steady, hypnotic, and true. the energy doesn't need to change, it just needs to breathe. what is this track trying to say before the beat switches? Visually: a single neon sign buzzing in the rain",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "essential_question_review",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "kallman",
+          "message": "stop. john, sylvia, and rick are all talking about the neon. i'm not buying it. that's not an identity, that's a stock photo. the 808 at 0:00 is the only real thing here. it's a gut punch. the rest is just weather. commit to the 808 or the track is just a vibe. Visually: a massive, isolated 808 kick visualized as a single, blinding red flash in a black void",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "janick",
+          "message": "craig, you’re right about the stock photo. but the 808 isn’t the world either. it’s just the door. i need to know what’s on the other side. is this a city you’re mapping or just a room you’re staying in? Visually: a worn key lying on wet pavement, reflecting a distant, unlit window",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rubin",
+          "message": "janick, the door isn't the question. it's the sound. if the 808 is the only true thing, everything else is just weather. i keep hearing the loop from 0:00 to 0:38 as the essential thing. it's steady. is the beat switch at 0:48 moving you away from that, or toward it? tell me what that loop is saying before you add the snare Visually: a single, unlit window in a dark brick wall, reflecting a faint, distant glow",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rhone",
+          "message": "rick, you’re right that the loop is true, but it’s still a mood, not a place. i hear the texture, but i don’t hear the community. is this your specific midnight, or a generic one? the 808 is a gut punch, yes, but a gut punch from who? decide if this is your voice or just the weather. Visually: a solitary figure in a rain-slicked alley, watching a single neon sign flicker",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "manager",
+          "message": "The room landed on one fix: the outro at 1:20 is too sparse. Keep that bouncy synth lead from the chorus running underneath the bass so the energy doesn't die. Everything else stays. I'm flagging this for a revision pass, not a vault. You have one specific change to make before we clear this for artwork. Visually: A neon-lit dance floor in an empty club, lights flickering off one by one",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "review_round_summary",
+          "timestamp_sec": 80.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "gooose",
+      "project_id": 2,
+      "parent_track_id": null,
+      "version": 1,
+      "duration_seconds": 34.59460317460317,
+      "state": "FEEDBACK_GIVEN",
+      "audio": "gooose-v1.mp3",
+      "audio_analyses": [
+        {
+          "model_used": "google/gemini-3.1-flash-lite",
+          "bpm": 120.0,
+          "musical_key": "C minor",
+          "energy_curve": "[{\"timestamp\": \"0:00\", \"energy_level\": 0.4}, {\"timestamp\": \"0:07\", \"energy_level\": 0.45}, {\"timestamp\": \"0:14\", \"energy_level\": 0.5}, {\"timestamp\": \"0:21\", \"energy_level\": 0.5}, {\"timestamp\": \"0:28\", \"energy_level\": 0.45}]",
+          "structure": "{}",
+          "instruments": "[\"synthesizer lead\", \"synthesizer bass\", \"drum machine kick\", \"drum machine snare\", \"hi-hats\"]",
+          "genre_tags": "[\"synthwave\", \"retrowave\"]",
+          "mood_tags": "[\"nostalgic\", \"energetic\", \"cinematic\"]",
+          "mix_observations": "[{\"timestamp\": \"0:00\", \"observation\": \"Local feature pass indicates a loop-based arrangement with minimal structural variation across the full track. Treat section changes cautiously.\"}, {\"timestamp\": \"0:00\", \"observation\": \"The track starts with a punchy synth lead and a driving kick drum.\"}, {\"timestamp\": \"0:07\", \"observation\": \"Bass synth enters, adding depth to the low end.\"}, {\"timestamp\": \"0:14\", \"observation\": \"Hi-hats are introduced, providing a steady rhythmic pulse.\"}, {\"timestamp\": \"0:21\", \"observation\": \"The mix remains consistent with a balanced frequency spectrum.\"}, {\"timestamp\": \"0:28\", \"observation\": \"The track maintains a steady energy level until the end.\"}]",
+          "notable_moments": "[{\"timestamp\": \"0:00\", \"description\": \"The immediate entry of the synth lead sets a strong, nostalgic tone.\", \"quality_judgment\": \"strength\"}]"
+        }
+      ],
+      "track_segments": [
+        {
+          "start_sec": 0.0,
+          "end_sec": 4.319,
+          "section_label": "intro",
+          "energy": 4,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "playful",
+          "production_notes": "A simple, bright synthesizer melody plays a repeating, slightly syncopated pattern. The texture is clean and digital, with a light, ticking percussion sound in the background.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a small, wind-up toy robot walking across a table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 4.319,
+          "end_sec": 10.82,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "playful",
+          "production_notes": "Same loop as above, repeating: a bright, syncopated synthesizer melody with a light, ticking percussion rhythm.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a small, wind-up toy robot walking across a table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 10.82,
+          "end_sec": 17.299,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "playful",
+          "production_notes": "Same loop as above, repeating: a bright, syncopated synthesizer melody with a light, ticking percussion rhythm.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a small, wind-up toy robot walking across a table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 17.299,
+          "end_sec": 20.55,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "playful",
+          "production_notes": "Same loop as above, repeating: a bright, syncopated synthesizer melody with a light, ticking percussion rhythm.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a small, wind-up toy robot walking across a table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 20.55,
+          "end_sec": 25.96,
+          "section_label": "loop",
+          "energy": 4,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "playful",
+          "production_notes": "Same loop as above, repeating: a bright, syncopated synthesizer melody with a light, ticking percussion rhythm.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a small, wind-up toy robot walking across a table",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 25.96,
+          "end_sec": 29.164,
+          "section_label": "outro",
+          "energy": 3,
+          "elements_present": "[\"synthesizer\", \"percussion\"]",
+          "mood": "fading",
+          "production_notes": "The same loop continues, but the volume begins to taper off, signaling the end of the track.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "the toy robot slowly running out of energy and stopping",
+          "model_used": "google/gemini-3.1-flash-lite"
+        },
+        {
+          "start_sec": 29.164,
+          "end_sec": 34.595,
+          "section_label": "loop",
+          "energy": 6,
+          "elements_present": "[\"synthesizer\", \"percussion\", \"bass\"]",
+          "mood": "energetic",
+          "production_notes": "A driving electronic loop featuring a bright, saw-tooth synthesizer lead playing a repetitive, arpeggiated melody. The rhythm is anchored by a steady, punchy kick drum on every beat and a crisp, metallic snare on the off-beats. A deep, pulsating sub-bass provides a rhythmic foundation, while subtle high-frequency white noise textures fill the background.",
+          "standout": 0,
+          "standout_reason": null,
+          "visual_anchor": "a neon-lit digital grid scrolling rapidly",
+          "model_used": "google/gemini-3.1-flash-lite"
+        }
+      ],
+      "track_audio_features": [
+        {
+          "bpm": 83.4,
+          "beat_count": 48,
+          "time_signature": "4/4",
+          "musical_key": "E minor",
+          "key_confidence": 0.8307,
+          "spectral_centroid_mean": 2125.29,
+          "spectral_rolloff_mean": 5124.82,
+          "loudness_rms": 0.202918,
+          "dynamic_range_db": 1.3,
+          "mode": "minor",
+          "hpss_harmonic_ratio": 0.6007,
+          "onset_density": 4.307,
+          "tempo_variability": 0.0275,
+          "pulse_clarity": 0.1,
+          "spectral_flatness_mean": 0.013536,
+          "spectral_contrast_mean": 21.5516,
+          "zero_crossing_rate_mean": 0.066344,
+          "tonnetz_mean": "[0.12744, -0.03716, 0.03457, 0.06241, 0.02189, -0.03458]",
+          "mfcc_mean": "[-35.5833, 98.6602, 5.2088, 33.9689, 4.711, 17.7959, -3.1226, 12.3295, -4.9432, 10.1522, -2.8437, 9.952, -5.8197]",
+          "mfcc_var": "[419.8131, 69.139, 32.035, 31.0936, 22.1207, 32.3251, 17.2588, 24.9943, 18.0735, 18.5465, 18.3408, 23.3412, 20.6136]",
+          "madmom_bpm": null,
+          "madmom_beat_confidence": null,
+          "madmom_downbeat_count": null,
+          "madmom_swing_ratio": null
+        }
+      ],
+      "roundtable_verdicts": [
+        {
+          "recommendation": "REVISE",
+          "headline": "Keep the toy. Fix the 29-second seam.",
+          "reasoning": "The room agrees the ticking synth at 0:00 is the anchor — it has that wind-up toy truth. The problem is the 0:29 jump: Ravi calls it a glitch, Kallman calls it panic, and Janick is right that it needs to be earned, not just cut. Bring the bass in earlier, soften the seam, and strip the neon grid until the track commits to one world. If the toy is the feeling, make the whole track feel like that specific room, not a borrowed arcade mood.",
+          "next_action_kind": "request_revision",
+          "next_action_payload": "{\"focus_areas\": [\"Fix the 0:29 seam: introduce the bass in the intro and build into the second section so the shift feels earned; a successful revision should move from ticking toy to fuller groove without a hard cut.\", \"Tone down or remove the neon grid at 0:29; keep the wind-up toy identity and let the bass breathe instead of slamming in.\", \"Commit to one world: keep the specific toy/brass/wooden-table feeling as the anchor, and make any future section serve that world rather than borrowing a generic arcade mood.\"]}"
+        }
+      ],
+      "feedback": [
+        {
+          "agent": "kallman",
+          "message": "this one's a loop. the opening synth is bright, but it doesn't declare anything, just ticks. you have the energy, but where is the song? Visually: a wind-up toy robot walking across a desk in a dark room",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "early_conviction_feedback",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "a_and_r",
+          "message": "ok the syncopated synth at 0:00 is actually charming, it has that wind-up toy energy. but the whole thing is just a loop until 29s where it suddenly turns into a different song. that jump is jarring. you need to bridge those two worlds, maybe bring the bass in earlier so the transition feels earned not abrupt. keep the playful intro, fix the seam. Visually: a small, wind-up toy robot walking across a table",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "analysis_feedback",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "janick",
+          "message": "this is the first thing i've seen from you. the wind-up toy energy is distinct. but is that the world you're building, or just a starting point? Visually: a small, wind-up toy robot walking across a table",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "vision_assessment",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rhone",
+          "message": "this feels like it's still forming. the loop is tight, but i'm not sure who claims this first yet. it has the texture of a specific time, but i need to hear a voice or a real moment to know if it's rooted or just borrowing the aesthetic. Visually: A dim, empty arcade at 3 AM, the screen flickering with static and a single red coin slot glowing.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "cultural_authenticity_read",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rubin",
+          "message": "i've been listening. the syncopation at 0:00 is true. is the repetition enough, or is it waiting for something else? what is this trying to say? Visually: a small, wind-up toy robot walking across a table",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "essential_question_review",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "a_and_r",
+          "message": "rubble, you're asking the wrong question. the syncopation at 0:00 is true because it's a toy. it doesn't need to say anything. but raves right, the jump at 29s is a disaster. you go from a ticking watch to a neon grid in one second. that's not a shift, that's a glitch. keep the toy. cut the grid. if you want the bass, let it breathe in the intro instead of slamming it in at the end. what's the actual feeling here? Visually: a wind-up robot winding itself tight on a wooden table, gears clicking",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "kallman",
+          "message": "ravi, i'm with you on the toy, but don't let the loop become the whole thing. the grid at 29s feels like a panic. keep the tick, let the bass breathe early, and strip the neon out. this has a pulse, but it's not committing to a world yet. decide what this actually is before you add another layer. Visually: a wind-up toy robot sitting on a wooden table, gears clicking in the dark",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "janick",
+          "message": "craig, i hear you. the toy is the anchor. but ravi wants to cut the grid. what if the grid is the future the toy is walking toward? that's the question. is this a world, or just a sound? Visually: a wind-up robot walking toward a distant, glowing digital horizon",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "rhone",
+          "message": "John, I push back on the horizon. The toy at 0:00 is specific, but it’s not yet a community. I’m not sure who claims this first. Is this nostalgia for a time you lived, or just a mood you’re borrowing? If it’s the former, protect that specificity. If it’s the latter, the grid at 29s is just a costume. Visually: A child’s hand winding a brass robot in a sun-drenched, dusty bedroom, 1998.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "room_discussion",
+          "timestamp_sec": 0.0
+        },
+        {
+          "agent": "manager",
+          "message": "We have a decision to make. The room agrees the 0:00 toy is the anchor, but the 29s grid jump is a glitch. Ravi wants it cut; Janick wants it earned. I’m calling for a revise: strip the neon, let the bass breathe in the intro, and bridge that seam. You have 48 hours to send the new version. Don’t let the loop die in limbo. Visually: A brass wind-up robot on a wooden table, gears clicking in the dark.",
+          "channel": "desktop",
+          "direction": "outbound",
+          "intent": "review_round_summary",
+          "timestamp_sec": 29.164
+        }
+      ]
+    }
+  ]
+}

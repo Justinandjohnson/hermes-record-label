@@ -33,6 +33,7 @@ export interface Track {
   project_id: number | null;
   created_at: string;
   updated_at: string;
+  is_demo?: number;
 }
 
 export interface Feedback {
@@ -440,6 +441,11 @@ async function remotePost<T>(path: string, body: Record<string, unknown>): Promi
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${path}`);
   return res.json() as Promise<T>;
 }
+
+export type AIProviderKey = "OPENROUTER_API_KEY" | "ELEVENLABS_API_KEY" | "FISH_API_KEY";
+export type ProviderKeyStatus = Record<AIProviderKey, boolean>;
+export const getProviderKeyStatus = () => remoteGet<ProviderKeyStatus>("/provider-keys");
+export const saveProviderKeys = (values: Partial<Record<AIProviderKey, string>>) => remotePost<ProviderKeyStatus>("/provider-keys", values);
 
 export type CalendarProvider = "google" | "composio";
 

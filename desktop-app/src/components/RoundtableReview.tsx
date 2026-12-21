@@ -269,11 +269,11 @@ export default function RoundtableReview({
             onClick={() => {
               if (track.id != null) void kickOffDebate(track.id);
             }}
-            disabled={reviewInProgress}
+            disabled={reviewInProgress || !!track.is_demo}
             title="Agents argue it out with each other — listen in and interject anytime"
             className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-300 transition-colors hover:bg-violet-500/25"
           >
-            {reviewInProgress ? "Reviewing automatically" : "Reopen discussion"}
+            {track.is_demo ? "Example review" : reviewInProgress ? "Reviewing automatically" : "Reopen discussion"}
           </button>
           <button
             type="button"
@@ -287,7 +287,7 @@ export default function RoundtableReview({
           >
             {liveMode.enabled ? "Stop listening" : "Listen to roundtable"}
           </button>
-          {liveMode.enabled && (
+          {liveMode.enabled && !track.is_demo && (
             <button type="button" aria-pressed={liveMode.microphoneEnabled} onClick={liveMode.toggleMicrophone}
               className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
               {liveMode.microphoneEnabled ? "Mic on" : "Mic off"}
@@ -371,13 +371,14 @@ export default function RoundtableReview({
           value={replyText}
           onChange={(e) => setReplyText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void handleSendReply(); }}
-          placeholder="Reply to the table…"
+          disabled={!!track.is_demo}
+          placeholder={track.is_demo ? "Drop your own track to join the discussion" : "Reply to the table…"}
           className="flex-1 rounded-lg border border-surface-3 bg-surface-2 px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-zinc-500 focus:outline-none"
         />
         <button
           type="button"
           onClick={() => { void handleSendReply(); }}
-          disabled={replySending || !replyText.trim()}
+          disabled={!!track.is_demo || replySending || !replyText.trim()}
           className="btn-primary px-3 py-1.5 text-xs disabled:opacity-40"
         >
           Send
@@ -394,7 +395,7 @@ export default function RoundtableReview({
               phaseInfo={phaseInfo}
               verdict={verdict}
               onAct={() => { void act(); }}
-              acting={acting}
+              acting={acting || !!track.is_demo}
               onSelectAgent={selectAgent}
             />
           </div>

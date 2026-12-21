@@ -322,7 +322,7 @@ export default function RoundTableCanvas({
               }}
               className="mt-0.5 rounded-full border border-label-500/40 bg-label-500/20 px-3 py-0.5 text-[10px] font-bold text-label-200 hover:bg-label-500/30 active:scale-95 transition-all disabled:opacity-50 shadow-sm"
             >
-              {acting ? "Working…" : NEXT_ACTION_META[verdict.next_action_kind].cta}
+              {track.is_demo ? "Example decision" : acting ? "Working…" : NEXT_ACTION_META[verdict.next_action_kind].cta}
             </button>
           </div>
         ) : (

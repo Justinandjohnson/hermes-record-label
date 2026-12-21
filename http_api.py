@@ -185,7 +185,7 @@ def _get_tracks() -> list[dict]:
         rows = conn.execute(
             """SELECT id, title, file_path, file_hash, file_size, duration_seconds,
                       format, parent_track_id, version, state, project_id,
-                      created_at, updated_at
+                      created_at, updated_at, is_demo
                FROM tracks ORDER BY created_at DESC"""
         ).fetchall()
     return [dict(r) for r in rows]
@@ -1755,6 +1755,7 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
             "/track_audio",
             "/release_states",
             "/settings",
+            "/provider-keys",
             "/calendar/status",
             "/calendar/feed",
             "/dallas/analytics",
@@ -2117,6 +2118,9 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
                 from session_intelligence.calendar_auth import status
                 self._json(200, status())
 
+            elif path == "/provider-keys":
+                from session_intelligence.provider_keys import status
+                self._json(200, status(_DATA_DIR))
             elif path == "/settings":
                 self._json(200, _read_settings())
 
@@ -2175,6 +2179,16 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
                 self._error(400, f"Invalid JSON: {exc}")
                 return
 
+            track_data = data.get("payload", {}) if path == "/event" and isinstance(data, dict) else data
+            if path in {"/event", "/artist_message", "/roundtable/debate", "/release_states", "/verdict/synthesize", "/verdict/act", "/artwork/generate", "/artwork/pick"} and isinstance(track_data, dict):
+                raw_track_id = track_data.get("track_id")
+                if isinstance(raw_track_id, (int, str)):
+                    with _db_conn() as conn:
+                        item = conn.execute("SELECT is_demo FROM tracks WHERE id = ?", (raw_track_id,)).fetchone()
+                    if item and item["is_demo"]:
+                        self._error(400, "Example reviews are read-only. Drop your own track to start a new review.")
+                        return
+
             if path == "/event":
                 event = data.get("event")
                 payload = data.get("payload", {})
@@ -2224,6 +2238,18 @@ class RecordLabelHandler(BaseHTTPRequestHandler):
                     self._error(400, str(exc))
                     return
                 self._json(200, calendar_auth.status())
+
+            elif path == "/provider-keys":
+                if not ipaddress.ip_address(self.client_address[0]).is_loopback or not self._local_token_bootstrap_allowed():
+                    self._error(403, "Configure AI keys on the computer running Hermes.")
+                    return
+                from session_intelligence.provider_keys import configure, status
+                try:
+                    configure(_DATA_DIR, data)
+                except ValueError as exc:
+                    self._error(400, str(exc))
+                    return
+                self._json(200, status(_DATA_DIR))
 
             elif path == "/settings":
                 if not isinstance(data, dict):

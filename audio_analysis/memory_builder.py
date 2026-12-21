@@ -97,8 +97,11 @@ def _load_all_analyses(conn: sqlite3.Connection, limit: int = 15) -> list[dict]:
     Capped at `limit` most recent rows — older patterns are already distilled
     into audio_memory and don't need to be re-sent to Gemini as raw JSON.
     """
+    demo_filter = ""
+    if any(row[1] == "is_demo" for row in conn.execute("PRAGMA table_info(tracks)")):
+        demo_filter = "WHERE track_id NOT IN (SELECT id FROM tracks WHERE is_demo=1)"
     rows = conn.execute(
-        "SELECT * FROM audio_analyses ORDER BY created_at DESC, id DESC LIMIT ?",
+        f"SELECT * FROM audio_analyses {demo_filter} ORDER BY created_at DESC, id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     results: list[dict] = []

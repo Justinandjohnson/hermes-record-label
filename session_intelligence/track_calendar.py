@@ -40,6 +40,7 @@ def _catalog_events(conn: sqlite3.Connection):
         LEFT JOIN track_audio_features f ON f.id=(SELECT MAX(id) FROM track_audio_features WHERE track_id=t.id)
         LEFT JOIN roundtable_verdicts v ON v.id=(SELECT MAX(id) FROM roundtable_verdicts
             WHERE track_id=t.id AND superseded_at IS NULL)
+        WHERE t.is_demo=0
         ORDER BY t.id
     """):
         start = _time(row["created_at"])

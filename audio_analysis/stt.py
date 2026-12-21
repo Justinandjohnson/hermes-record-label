@@ -42,7 +42,7 @@ def _load_repo_env_value(key: str) -> str | None:
 
 
 def _elevenlabs_key() -> str:
-    key = (_load_repo_env_value("ELEVENLABS_API_KEY") or os.environ.get("ELEVENLABS_API_KEY") or "").strip()
+    key = (os.environ.get("ELEVENLABS_API_KEY") or _load_repo_env_value("ELEVENLABS_API_KEY") or "").strip()
     if not key:
         raise SttError("ELEVENLABS_API_KEY is not set")
     return key

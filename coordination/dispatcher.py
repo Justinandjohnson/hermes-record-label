@@ -241,7 +241,7 @@ def _load_dotenv() -> None:
         key = key.strip()
         value = value.strip().strip('"').strip("'")
         if key:
-            os.environ[key] = value
+            os.environ.setdefault(key, value)
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -2140,6 +2140,42 @@ def _release_date_ask_message() -> str:
     return "I am ready to lock the schedule. Give me the release date and I will put it on the board."
 
 
+@contextmanager
+def _review_claim(db_path: str, track_id: int):
+    """Exclusive per-track claim shared by the API and watcher processes.
+
+    The OS releases the claim even if the worker crashes, allowing normal
+    restart/resume without stale database leases or duplicate paid reviews.
+    """
+    lock_dir = Path(db_path).resolve().parent / ".review-locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with (lock_dir / f"{Path(db_path).name}.{track_id}.lock").open("a+b") as handle:
+        if os.fstat(handle.fileno()).st_size == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        acquired = False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = True
+        except (OSError, BlockingIOError):
+            pass
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                handle.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 class TrackPipelineDispatcher:
     """Process release-pipeline events against the SQLite database."""
 
@@ -2404,6 +2440,15 @@ class TrackPipelineDispatcher:
         return intent.intent_type, intent.confidence, intent.extracted_data, intent.reasoning
 
     def process_new_track(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with _db_conn(self.db_path) as conn:
+            track_id = int(self._resolve_track(conn, payload)["id"])
+        with _review_claim(self.db_path, track_id) as acquired:
+            if not acquired:
+                logger.info("Review already running for track %s", track_id)
+                return {"event": "new_track_detected", "handled": False, "track_id": track_id, "review_in_progress": True}
+            return self._process_claimed_track(payload)
+
+    def _process_claimed_track(self, payload: dict[str, Any]) -> dict[str, Any]:
         pipeline_started = perf_counter()
         timings_ms: dict[str, float] = {}
         with _db_conn(self.db_path) as conn:

@@ -2,6 +2,10 @@ import { useState, useEffect, type ReactNode } from "react";
 import { useSettings } from "../hooks/useHermesDB";
 import {
   getCalendarStatus,
+  getProviderKeyStatus,
+  saveProviderKeys,
+  type AIProviderKey,
+  type ProviderKeyStatus,
   configureCalendarClient,
   configureComposioCalendar,
   connectCalendar,
@@ -179,6 +183,45 @@ function CalendarConnection() {
   );
 }
 
+const AI_SERVICES: { key: AIProviderKey; label: string; purpose: string; url: string }[] = [
+  { key: "OPENROUTER_API_KEY", label: "OpenRouter", purpose: "Required to review your own tracks", url: "https://openrouter.ai/keys" },
+  { key: "ELEVENLABS_API_KEY", label: "ElevenLabs", purpose: "Optional voice playback and microphone transcription", url: "https://elevenlabs.io/app/settings/api-keys" },
+  { key: "FISH_API_KEY", label: "Fish Audio", purpose: "Optional cloud voice provider", url: "https://fish.audio/" },
+];
+
+function ProviderSetup() {
+  const [status, setStatus] = useState<ProviderKeyStatus | null>(null);
+  const [draft, setDraft] = useState<Partial<Record<AIProviderKey, string>>>({});
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { getProviderKeyStatus().then(setStatus).catch(() => setMessage("API key settings are unavailable.")); }, []);
+  async function save() {
+    const values = Object.fromEntries(Object.entries(draft).filter(([,value]) => value.trim()));
+    setSaving(true);
+    try {
+      setStatus(await saveProviderKeys(values));
+      setDraft({});
+      setMessage("Keys saved locally. Restart Hermes to activate changes.");
+    } catch {
+      setMessage("Could not save keys. Check that Hermes is running locally and keys contain no spaces.");
+    } finally { setSaving(false); }
+  }
+  return <section>
+    <SectionHeading>Connect your AI services</SectionHeading>
+    <div className="card space-y-4">
+      <p className="text-xs text-zinc-400">Explore the included example reviews, then connect your own OpenRouter account to review songs using Drop track. Keys are stored privately on this computer and never shown again.</p>
+      {AI_SERVICES.map(service => <div key={service.key} className="space-y-1.5">
+        <div className="flex items-center justify-between"><label htmlFor={service.key} className="text-sm text-zinc-200">{service.label}</label><span className="text-xs text-zinc-400">{status ? status[service.key] ? "Configured" : "Not configured" : "Checking…"}</span></div>
+        <input id={service.key} type="password" autoComplete="off" className="w-full rounded-lg border border-surface-3 bg-surface-2 px-3 py-2 text-sm text-zinc-100" placeholder={status?.[service.key] ? "Enter a replacement key" : "Paste your API key"} value={draft[service.key] ?? ""} onChange={event => setDraft(previous => ({ ...previous, [service.key]: event.target.value }))} />
+        <p className="text-xs text-zinc-500">{service.purpose} · <a className="text-amber-400" href={service.url} target="_blank" rel="noreferrer">Get a key</a></p>
+      </div>)}
+      <button type="button" className="btn-primary" disabled={saving || !Object.values(draft).some(value => value.trim())} onClick={() => void save()}>{saving ? "Saving…" : "Save API keys"}</button>
+      {message && <p role="status" className="text-sm text-zinc-300">{message}</p>}
+      <p className="text-xs text-zinc-500">Calendar connection uses its own account configuration below. Other integrations can use the optional settings in .env.example.</p>
+    </div>
+  </section>;
+}
+
 export default function Settings() {
   const { settings, saveSettings, loading } = useSettings();
 
@@ -303,6 +346,7 @@ export default function Settings() {
       <h1 className="text-2xl font-bold text-zinc-100 mb-8">Settings</h1>
 
       <div className="space-y-8">
+        <ProviderSetup />
         <CalendarConnection />
         {/* ── Music Intake ──────────────────────────────────── */}
         <section>

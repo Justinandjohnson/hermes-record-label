@@ -81,7 +81,7 @@ def _load_repo_env_value(key: str) -> str | None:
 
 
 def _env_key(key: str) -> str:
-    value = (_load_repo_env_value(key) or os.environ.get(key) or "").strip()
+    value = (os.environ.get(key) or _load_repo_env_value(key) or "").strip()
     return value
 
 

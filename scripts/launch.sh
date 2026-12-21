@@ -42,6 +42,13 @@ fi
 mkdir -p "$DATA_DIR/inbox"
 DATA_DIR="$(cd "$DATA_DIR" && pwd)"
 export AI_RECORD_LABEL_DATA="$DATA_DIR"
+if [[ -f "$DATA_DIR/provider.env" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^(OPENROUTER_API_KEY|ELEVENLABS_API_KEY|FISH_API_KEY)=(.+)$ ]]; then
+      export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+    fi
+  done < "$DATA_DIR/provider.env"
+fi
 export API_PORT="${PORT:-${API_PORT:-8086}}"
 export API_BIND_HOST="${API_BIND_HOST:-127.0.0.1}"
 DB_FILE="$DATA_DIR/hermes.db"
@@ -78,9 +85,10 @@ if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
 fi
 PYTHON="$ROOT/.venv/bin/python"
 if [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
-  echo "OpenRouter key is required for AI reviews. Add OPENROUTER_API_KEY to $ROOT/.env before submitting music."
+  echo "OpenRouter key is required for AI reviews. Connect OpenRouter in Settings before submitting music, then restart Hermes."
 fi
 "$PYTHON" "$ROOT/scripts/migrate_db.py" "$DB_FILE"
+"$PYTHON" "$ROOT/scripts/seed_demo.py" "$DB_FILE"
 if (( ! NO_BUILD )); then
   command -v npm >/dev/null || { echo "Install Node.js LTS (including npm) to build the app." >&2; exit 1; }
   (

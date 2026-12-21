@@ -190,8 +190,8 @@ def _load_repo_env_value(key: str) -> str | None:
 def _openrouter_key(api_key: str | None) -> str:
     key = (
         api_key
-        or _load_repo_env_value("OPENROUTER_API_KEY")
         or os.environ.get("OPENROUTER_API_KEY")
+        or _load_repo_env_value("OPENROUTER_API_KEY")
         or ""
     ).strip()
     if not key:

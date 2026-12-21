@@ -129,11 +129,12 @@ def dallas_analytics(db_path: str | Path) -> dict:
         versions = _rows(conn, "project_versions")
         saves = _rows(conn, "ableton_observed_saves")
         sessions = _rows(conn, "ableton_sessions")
-        tracks = _rows(conn, "tracks")
+        tracks = [row for row in _rows(conn, "tracks") if "is_demo" not in row.keys() or not row["is_demo"]]
+        track_ids = {row["id"] for row in tracks}
         exports = _rows(conn, "export_events")
-        features = _rows(conn, "track_audio_features")
-        analyses = _rows(conn, "audio_analyses")
-        verdicts = _rows(conn, "roundtable_verdicts")
+        features = [row for row in _rows(conn, "track_audio_features") if row["track_id"] in track_ids]
+        analyses = [row for row in _rows(conn, "audio_analyses") if row["track_id"] in track_ids]
+        verdicts = [row for row in _rows(conn, "roundtable_verdicts") if row["track_id"] in track_ids]
         live_activity = _rows(conn, "ableton_live_activity")
 
     usable = [row for row in snapshots if row["parse_status"] in {"parsed", "partial"}]

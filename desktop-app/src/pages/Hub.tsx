@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useProjects, useTracks } from "../hooks/useHermesDB";
 import { useAgentMessages } from "../hooks/useAgentMessages";
-import { deleteTrackTracking, transitionTrackState, vaultTrack } from "../lib/hermes-bridge";
+import { deleteTrackTracking, getProviderKeyStatus, getVoiceStatus, transitionTrackState, vaultTrack } from "../lib/hermes-bridge";
 import RoundtableReview from "../components/RoundtableReview";
 import CalendarPopup from "../components/CalendarPopup";
 import TrackPlayerBar from "../components/TrackPlayerBar";
 import { preloadTrackAudio } from "../lib/track-playback";
-import { collectAudioFromDrop, uploadFiles } from "../lib/intake";
+import { AUDIO_EXTENSIONS, collectAudioFromDrop, isAudioFile, uploadFiles } from "../lib/intake";
 import { RELEASE_STATES, STATE_COLORS, STATE_LABELS } from "../lib/state-machine";
 import type { ReleaseState } from "../lib/state-machine";
 
@@ -27,7 +27,12 @@ export default function Hub() {
   const [intakeState, setIntakeState] = useState<"idle" | "uploading" | "done" | "error">("idle");
   const [intakeProgress, setIntakeProgress] = useState(0);
   const [intakeName, setIntakeName] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [intakeError, setIntakeError] = useState("");
+  const [voiceReady, setVoiceReady] = useState(false);
+  useEffect(() => {
+    void getVoiceStatus().then(status => setVoiceReady(status.provider === "fish-local" ? status.local_ready : status.provider === "fish-cloud" ? status.cloud_key_set : status.elevenlabs_key_set)).catch(() => setVoiceReady(false));
+  }, []);
 
   useEffect(() => {
     const prevent = (e: DragEvent) => e.preventDefault();
@@ -45,11 +50,11 @@ export default function Hub() {
       const newest = [...tracks].sort((a, b) => b.id - a.id)[0];
       if (newest) {
         setSelectedTrackId(newest.id);
-        setAutoLiveTrackId(newest.id);
+        setAutoLiveTrackId(voiceReady && !newest.is_demo ? newest.id : null);
         navigate(location.pathname + location.search, { replace: true, state: null });
       }
     }
-  }, [location.state, location.pathname, location.search, navigate, tracks]);
+  }, [location.state, location.pathname, location.search, navigate, tracks, voiceReady]);
 
   // When dropped directly on the Hub page
   useEffect(() => {
@@ -57,17 +62,27 @@ export default function Hub() {
     const newest = [...tracks].sort((a, b) => b.id - a.id)[0];
     if (newest) {
       setSelectedTrackId(newest.id);
-      setAutoLiveTrackId(newest.id);
+      setAutoLiveTrackId(voiceReady && !newest.is_demo ? newest.id : null);
     }
     setIntakeState("idle");
-  }, [intakeState, tracks]);
+  }, [intakeState, tracks, voiceReady]);
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     dragCounter.current = 0;
     setDragOver(false);
     const { files, name } = await collectAudioFromDrop(e.dataTransfer);
+    await submitAudio(files, name);
+  };
+
+  const submitAudio = async (files: File[], name: string) => {
     if (files.length === 0) return;
+    const keys = await getProviderKeyStatus().catch(() => null);
+    if (keys && !keys.OPENROUTER_API_KEY) {
+      setIntakeError("Connect your OpenRouter key in Settings, then restart Hermes before submitting a song.");
+      setIntakeState("error");
+      return;
+    }
     setIntakeName(name);
     setIntakeState("uploading");
     setIntakeProgress(0);
@@ -146,7 +161,7 @@ export default function Hub() {
                 {STATE_LABELS[selectedTrack.state as ReleaseState] ?? selectedTrack.state}
               </span>
             )}
-            {selectedTrack && selectedTrack.state === "FEEDBACK_GIVEN" && (
+            {selectedTrack && !selectedTrack.is_demo && selectedTrack.state === "FEEDBACK_GIVEN" && (
               <button
                 type="button"
                 onClick={() => void handleApprove(selectedTrack.id)}
@@ -176,7 +191,12 @@ export default function Hub() {
               </button>
             )}
             <button type="button" onClick={() => setCalendarOpen(true)} aria-haspopup="dialog" className="btn-ghost text-xs px-2.5 py-2">Calendar</button>
-            <a href="/drop" className="btn-primary text-sm">Drop track</a>
+            <input ref={fileInput} type="file" multiple accept={AUDIO_EXTENSIONS.join(",")} aria-label="Choose audio tracks" className="sr-only" onChange={event => {
+              const files = Array.from(event.target.files ?? []).filter(file => isAudioFile(file.name));
+              event.target.value = "";
+              void submitAudio(files, files.length === 1 ? files[0].name.replace(/\.[^/.]+$/, "") : "Selected tracks");
+            }} />
+            <button type="button" disabled={intakeState === "uploading"} onClick={() => fileInput.current?.click()} className="btn-primary text-sm">Drop track</button>
           </div>
         </div>
 
@@ -214,7 +234,7 @@ export default function Hub() {
                       }`}
                     >
                       <p className="truncate text-xs font-medium text-zinc-200">
-                        {track.title ?? "Untitled"}
+                        {track.title ?? "Untitled"}{!!track.is_demo && <span className="ml-1.5 text-[10px] text-amber-400">Demo</span>}
                       </p>
                       <p className="mt-0.5 truncate text-[10px] text-zinc-500">
                         {[project, track.format].filter(Boolean).join(" · ") || "—"}

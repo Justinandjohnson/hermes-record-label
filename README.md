@@ -8,6 +8,14 @@ Built from first-principles study of how 19 labels (Motown through Brainfeeder) 
 > environment-specific. Full release-cycle automation is still in progress. See
 > [AUDIT.md](AUDIT.md) and [NEXT.md](NEXT.md).
 
+## See Hermes in action
+
+![Hermes Roundtable with the actual gooose example review](docs/assets/roundtable-demo.png)
+
+The Roundtable lets you read the final verdict, browse the chronological conversation, and hover the track timeline to inspect feedback at specific timestamps.
+
+![Actual browser walkthrough from verdict to discussion and timestamp feedback](docs/assets/roundtable-demo.gif)
+
 ## The label staff — and who runs on what
 
 **One `OPENROUTER_API_KEY` powers everything.** Every model call — staff, roundtable, audio analysis, artwork review — routes through OpenRouter. See the live mapping anytime with `uv run python scripts/model_rundown.py` (also printed at every launch).
@@ -64,7 +72,7 @@ Nothing ships without you: agents draft, you approve by text, then they execute.
 
 - **Python 3.12**, dependency management via [uv](https://docs.astral.sh/uv/)
 - **SQLite** as the single source of truth (Litestream replication supported)
-- **Backblaze B2** for audio storage (audio never lives in git)
+- **Backblaze B2** for optional private audio storage; the repository includes only the three approved example renders
 - Deployable to **Render** (`render.yaml`) or run entirely local
 
 ## Quickstart
@@ -74,8 +82,8 @@ Install [Git](https://git-scm.com/downloads), [uv](https://docs.astral.sh/uv/get
 On macOS/Linux:
 
 ```bash
-git clone <this-repo> && cd hermes-record-label
-cp .env.example .env   # add your own OPENROUTER_API_KEY
+git clone https://github.com/Justinandjohnson/hermes-record-label.git
+cd hermes-record-label
 ./scripts/launch.sh    # installs dependencies if missing, builds the UI, starts local services
 # Later: ./scripts/launch.sh --stop
 ```
@@ -83,20 +91,27 @@ cp .env.example .env   # add your own OPENROUTER_API_KEY
 On Windows PowerShell:
 
 ```powershell
-git clone <this-repo>
+git clone https://github.com/Justinandjohnson/hermes-record-label.git
 cd hermes-record-label
-Copy-Item .env.example .env   # add your own OPENROUTER_API_KEY
 .\scripts\launch.ps1
 # Later: .\scripts\launch.ps1 -Stop
 ```
 
-Open `http://localhost:8086/`. In **Settings**, choose your existing Ableton export folder and optionally its project folder. The label can also accept files in the default inbox. Keep `WATCH_FOLDER` unset to let the saved settings take effect. On Windows only, the launcher includes the floating start/stop overlay. Manually exporting music into the watch folder works across operating systems; direct Ableton GUI bounce automation currently targets Windows Live 12.
+Open [Hermes](http://localhost:8086/). A fresh installation includes three pre-reviewed example tracks: two versions of **spaceshoes** and **gooose**. Select a track and explore its Roundtable review, timeline comments, verdict and revision plan. The examples are bundled locally and require no API key to view or play. To launch without examples, set `HERMES_DEMO=0` before creating a fresh data directory.
+
+To review your own music:
+
+1. Open **Settings → Connect your AI services** and enter your own [OpenRouter API key](https://openrouter.ai/keys). Save and restart Hermes. For spoken agent feedback, optionally configure your own ElevenLabs or Fish Audio key.
+2. Return to **Roundtable**, choose **Drop track** and select an audio file. Hermes starts the review pipeline and the results appear in the same Roundtable interface. New reviews use your configured provider credentials.
+3. In **Settings**, choose your existing Ableton export folder and optionally its project folder for automatic intake and activity tracking. The label can also accept files in the default inbox. Keep `WATCH_FOLDER` unset to let the saved settings take effect. On Windows only, the launcher includes the floating start/stop overlay. Manually exporting music into the watch folder works across operating systems; direct Ableton GUI bounce automation currently targets Windows Live 12.
+
+![Clean-install Settings screen with unconfigured provider keys](docs/assets/connect-services.png)
 
 Local data, settings and account authorization remain in a per-user directory (`%APPDATA%\ai-record-label` on Windows, `~/Library/Application Support/ai-record-label` on macOS, or `$XDG_DATA_HOME/ai-record-label` / `~/.local/share/ai-record-label` on Linux). Use `AI_RECORD_LABEL_DATA` and `API_PORT` to run an isolated local instance; the launchers default to the loopback network interface. The optional Hermes gateway, Google Drive mount, Cloudflare tunnel, Litestream and B2 vault are unnecessary for standard local operation. Existing hosted macOS deployments can retain their original behavior with `./scripts/launch.sh --deployment` (and `--deployment --stop`).
 
 **Live work tracking:** On Windows, My Data Board measures Ableton foreground intervals with recent keyboard/mouse interaction (within 60 seconds) for an unambiguous indexed main Live Set title. Idle or background intervals and gaps between samples are excluded from the work estimate. An optional locally running RoomBridgeOSC adapter supplies separate playback measurements through a read-only loopback request; the app does not start or configure Ableton. Playback and interaction may overlap, so do not add them together. Live tracking is currently Windows-only; historical project metadata remains available across supported platforms.
 
-Google sign-in requires an OAuth desktop client configured for Google Calendar. For public distribution, the project publisher must supply an approved OAuth client and complete any required Google consent verification; users authorize their own calendar accounts. Never include a user’s refresh token or project `.env` in a distribution. See [Google Calendar setup](docs/GOOGLE_CALENDAR.md) for the connection flow.
+Google Calendar is optional. Connect your own Google account using a personal Composio project API key and managed Google Calendar auth configuration, or a configured Google Desktop OAuth client. Hermes creates and uses a dedicated calendar. Provider keys and account authorization stay in the local installation; do not share keys or tokens. See [Google Calendar setup](docs/GOOGLE_CALENDAR.md) for the connection flow.
 
 The Windows workflow has been exercised locally. macOS/Linux launchers use the same Python watcher, HTTP API, database migrations and web UI; platform-specific runtime acceptance is still required there.
 
